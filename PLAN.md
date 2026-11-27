@@ -120,6 +120,16 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
   - Script de compilación y prueba de humo en `herramientas/`; `pyinstaller` solo en `requirements-build.txt`.
   - «Iniciar con Windows» ya apunta al `.exe` (casilla opcional, sin registro); se prueba con el `.exe` real. Firma, instalador y release quedan fuera.
 
+## Ideas (sin planificar)
+Propuestas del autor, aún sin diseño ni fase. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
+
+- **Botón de minimizar a la barra de tareas:** que la ventana del panel pueda minimizarse y quedarse como botón en la barra de tareas, además de ocultarse en la bandeja. A decidir: si el icono de la barra de tareas es permanente o solo aparece al minimizar, y cómo conviven con «mostrar u ocultar el panel» (atajo global) y «Iniciar con Windows» (arranque oculto).
+- **Apartado de Ajustes:** una pantalla propia donde reunir las opciones generales (hoy repartidas: iniciar con Windows, aviso al usar un atajo, etc.), con una sección de **actualizaciones**.
+- **Comprobar actualizaciones y ver qué cambia:** opción en Ajustes para comprobar si hay una versión nueva y mostrar los cambios que incluye (notas de la versión). A decidir antes de nada:
+  - Fuente de la información: las *releases* de GitHub (hoy el repositorio es privado, así que no serían legibles sin credenciales hasta que se haga público).
+  - Es la primera vez que la app accedería a la red: debe ser **opcional, manual por defecto** y no enviar datos personales; requiere OK explícito (regla de seguridad del proyecto).
+  - Si solo avisa y abre la página de descarga, o también descarga e instala (lo segundo es mucho más delicado: firma, integridad; fuera de alcance de entrada).
+
 ## Riesgos conocidos
 - Windows ignora rampas muy alejadas de la lineal; el efecto puede ser más suave que en RivaTuner antiguo. Esto se mide en la primera sesión de test antes de pasar a la fase 5.
 - Algunos monitores externos no aceptan DDC/CI; el brillo por hardware puede no funcionar.
