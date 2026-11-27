@@ -124,8 +124,12 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
 Propuestas del autor, aún sin diseño ni fase. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
 
 - **Botón de minimizar a la barra de tareas:** que la ventana del panel pueda minimizarse y quedarse como botón en la barra de tareas, además de ocultarse en la bandeja. A decidir: si el icono de la barra de tareas es permanente o solo aparece al minimizar, y cómo conviven con «mostrar u ocultar el panel» (atajo global) y «Iniciar con Windows» (arranque oculto).
-- **Apartado de Ajustes:** una pantalla propia donde reunir las opciones generales (hoy repartidas: iniciar con Windows, aviso al usar un atajo, etc.), con una sección de **actualizaciones**.
-- **Comprobar actualizaciones y ver qué cambia:** opción en Ajustes para comprobar si hay una versión nueva y mostrar los cambios que incluye (notas de la versión). A decidir antes de nada:
+- **Apartado de Ajustes, con un botón de solo icono (engranaje) abajo a la derecha del panel:** aprovecha el hueco vacío de esa esquina para ahorrar espacio, con el mismo estilo de diseño que el resto de botones. Al pulsarlo abre los ajustes generales, que reunirían:
+  - «Iniciar con Windows» (hoy solo está en el menú de la bandeja).
+  - El menú «Atajos…» (hoy es un botón del panel, junto a otros): se mueve a Ajustes y libera sitio en el panel; seguiría accesible desde la bandeja.
+  - La comprobación de actualizaciones (siguiente punto) y otras opciones generales, como el aviso al usar un atajo.
+  A decidir: si Ajustes es un diálogo o un panel desplegable, y qué se queda en el menú de la bandeja.
+- **Comprobar actualizaciones y ver qué cambia:** opción dentro de Ajustes para comprobar si hay una versión nueva y mostrar los cambios que incluye (notas de la versión). A decidir antes de nada:
   - Fuente de la información: las *releases* de GitHub (hoy el repositorio es privado, así que no serían legibles sin credenciales hasta que se haga público).
   - Es la primera vez que la app accedería a la red: debe ser **opcional, manual por defecto** y no enviar datos personales; requiere OK explícito (regla de seguridad del proyecto).
   - Si solo avisa y abre la página de descarga, o también descarga e instala (lo segundo es mucho más delicado: firma, integridad; fuera de alcance de entrada).
