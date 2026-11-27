@@ -121,18 +121,25 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
   - «Iniciar con Windows» ya apunta al `.exe` (casilla opcional, sin registro); se prueba con el `.exe` real. Firma, instalador y release quedan fuera.
 
 ## Ideas (sin planificar)
-Propuestas del autor, aún sin diseño ni fase. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
+Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
 
-- **Icono en la barra de tareas mientras el panel está desplegado:** además de vivir en los iconos ocultos de la bandeja (como ahora), la app aparece como una aplicación más en la barra de tareas mientras el panel está abierto, con botón de minimizar. A decidir: qué pasa al minimizar o cerrar (volver solo a la bandeja o quedarse en la barra), y cómo encaja con «mostrar u ocultar el panel» (atajo global) y con el arranque oculto de «Iniciar con Windows» (que no debe dejar icono en la barra).
-- **Menú de Ajustes aparte, abierto con un botón de engranaje abajo a la derecha del panel:** el botón es solo un icono, con el mismo estilo de diseño que el resto, y ocupa el hueco vacío de esa esquina. Los ajustes viven en un menú o ventana propia, no en el panel principal, para ahorrar espacio en él. Reuniría:
-  - «Iniciar con Windows» (hoy solo está en el menú de la bandeja).
-  - El menú «Atajos…» (hoy es un botón del panel, junto a otros): se mueve a Ajustes y libera sitio en el panel; seguiría accesible desde la bandeja.
-  - La comprobación de actualizaciones (siguiente punto) y otras opciones generales, como el aviso al usar un atajo.
-  A decidir: qué se queda también en el menú de la bandeja.
-- **Comprobar actualizaciones y ver qué cambia:** opción dentro de Ajustes para comprobar si hay una versión nueva y mostrar los cambios que incluye (notas de la versión). A decidir antes de nada:
-  - Fuente de la información: las *releases* de GitHub (hoy el repositorio es privado, así que no serían legibles sin credenciales hasta que se haga público).
-  - Es la primera vez que la app accedería a la red: debe ser **opcional, manual por defecto** y no enviar datos personales; requiere OK explícito (regla de seguridad del proyecto).
-  - Si solo avisa y abre la página de descarga, o también descarga e instala (lo segundo es mucho más delicado: firma, integridad; fuera de alcance de entrada).
+- **Icono en la barra de tareas mientras el panel está desplegado** (decidido por el autor):
+  - Con el panel abierto, la app aparece como una aplicación más en la barra de tareas, con botón de minimizar.
+  - **Minimizar** deja la app en la barra de tareas (no la manda a la bandeja).
+  - **Cerrar el panel** la manda a los iconos ocultos de la bandeja, y el icono de la barra de tareas desaparece.
+  - **Arranque con Windows:** sigue oculto, solo en la bandeja; el icono de la barra de tareas aparece únicamente cuando se abre el panel.
+- **Ajustes** (decidido por el autor): un menú o ventana aparte, abierto con un **botón de engranaje** (solo icono, mismo estilo de diseño que el resto) abajo a la derecha del panel, en el hueco vacío de esa esquina, para ahorrar espacio en el panel principal. Con tres secciones:
+  1. **General:** de momento solo «Iniciar con Windows» (hoy solo está en el menú de la bandeja).
+  2. **Atajos:** lo que hoy hace el botón «Atajos…» del panel (que se retira del panel; el acceso desde la bandeja se mantiene).
+  3. **Actualizaciones:**
+     - botón para **comprobar si hay una versión nueva**;
+     - **casilla** para comprobar automáticamente cada vez que se abre la app (propuesta: desmarcada por defecto);
+     - debajo, un texto con las **novedades de cada versión**.
+  - A decidir: qué otras entradas se quedan también en el menú de la bandeja; dónde van otras opciones generales (p. ej. el aviso al usar un atajo).
+- **Detalles de la comprobación de actualizaciones** (a decidir antes de implementarla):
+  - Fuente: las *releases* de GitHub. El repositorio es **público desde la 1.0.0**, así que se pueden leer sin credenciales y las notas de cada versión salen de ahí.
+  - Es la primera vez que la app accedería a la red: debe poder hacerse sin enviar datos personales ni identificadores, y requiere OK explícito (regla de seguridad del proyecto). Sin red, el fallo debe ser silencioso y no bloquear el arranque.
+  - Solo avisa y abre la página de descarga; descargar e instalar solos queda fuera (firma, integridad).
 
 ## Riesgos conocidos
 - Windows ignora rampas muy alejadas de la lineal; el efecto puede ser más suave que en RivaTuner antiguo. Esto se mide en la primera sesión de test antes de pasar a la fase 5.
