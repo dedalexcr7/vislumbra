@@ -575,9 +575,18 @@ class Panel:
         self.abrir_dialogo_atajos(self.raiz, self.estado, getattr(self.ctl, "gestor_atajos", None), guardar, lambda: getattr(self.ctl, "resultados_atajos", {}))
         self.refrescar()
 
+    def marcar_actualizacion(self, version: str | None) -> None:
+        """Punto de aviso en el engranaje mientras haya una versión nueva conocida (no depende de las notificaciones de Windows)."""
+        self.btn_ajustes.configure(insignia=version is not None)
+
     def abrir_ajustes(self) -> None:
-        """Ventana de Ajustes (engranaje del panel y menú de la bandeja). Lo de la red lo pone la app (``comprobar_actualizacion``…)."""
+        """Ventana de Ajustes (engranaje del panel y menú de la bandeja). Lo de la red lo pone la app (``comprobar_actualizacion``…).
+
+        Si ya se sabe que hay una versión nueva, se abre directamente en Actualizaciones.
+        """
         c = self.ctl
+        ultima = getattr(c, "ultima_actualizacion", None)
+        nueva = getattr(ultima, "estado", None) == actualizaciones.NUEVA
         self.abrir_dialogo_ajustes(
             self.raiz, self.estado, c.persistir,
             version=getattr(c, "version", __version__),
@@ -585,6 +594,7 @@ class Panel:
             ultimo=lambda: getattr(c, "ultima_actualizacion", None),
             al_resultado=getattr(c, "recordar_actualizacion", lambda r: None),
             abrir_atajos=self.abrir_atajos, abrir_programas=self.abrir_programas,
+            seccion="actualizaciones" if nueva else "general",
         )
 
     # -- diálogos --------------------------------------------------------------------------------------------------------------

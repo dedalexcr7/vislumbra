@@ -136,3 +136,14 @@ def test_el_menu_tiene_una_entrada_de_ajustes_antes_de_salir():
     assert nombres[-2:] == ["Ajustes…", "Salir (restaura la pantalla)"]
     por_texto = {i.texto: i for i in menu}
     assert por_texto["Ajustes…"].accion == tray.AJUSTES and por_texto["Ajustes…"].atajo is None
+
+
+def test_con_version_nueva_el_menu_la_ofrece_arriba_y_el_texto_emergente_la_dice():
+    sin = tray.construir_menu(tray.InfoBandeja())
+    con = tray.construir_menu(tray.InfoBandeja(actualizacion="1.2.0"))
+    assert con[0].texto == "Hay una versión nueva: 1.2.0…" and con[0].accion == tray.ACTUALIZACION
+    assert con[1].separador and con[2:] == sin  # lo demás no cambia
+    assert "versión nueva 1.2.0" in tray.texto_emergente(tray.InfoBandeja(actualizacion="1.2.0"))
+    assert "versión nueva" in tray.texto_emergente(tray.InfoBandeja(actualizacion="1.2.0", activo_on=False))
+    assert "versión nueva" not in tray.texto_emergente(tray.InfoBandeja())
+    assert len(tray.texto_emergente(tray.InfoBandeja(actualizacion="1.2.0", grupos=(("Perfil con un nombre largo", (1, 2, 3)),) * 4))) <= tray.LIMITE_TEXTO_EMERGENTE

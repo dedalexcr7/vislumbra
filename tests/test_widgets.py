@@ -204,3 +204,18 @@ def test_item_lateral_se_elige_y_responde(ventana):
     assert pulsados == [1]
     assert i.winfo_reqwidth() == widgets.px(140) and i.winfo_reqheight() == widgets.px(34)
     i.destroy()
+
+
+def test_el_engranaje_puede_llevar_un_punto_de_aviso(ventana):
+    b = widgets.BotonEngranaje(ventana, lambda: None)
+    b.pack()
+    ventana.update_idletasks()
+    b._dibujar()
+    sin = len(b.find_all())
+    assert b.insignia is False and sin > 0
+    b.configure(insignia=True)
+    assert b.insignia is True and len(b.find_all()) == sin + 1  # un óvalo más, sin cambiar el tamaño del botón
+    assert b.winfo_reqwidth() == b.winfo_reqheight() == widgets.px(32)
+    b.configure(insignia=False)
+    assert len(b.find_all()) == sin
+    b.destroy()

@@ -32,6 +32,7 @@ ARRANQUE = "arranque"
 PROGRAMAS = "programas"
 ATAJOS = "atajos"
 AJUSTES = "ajustes"
+ACTUALIZACION = "actualizacion"  # «Hay una versión nueva…»: abre Ajustes en Actualizaciones
 SALIR = "salir"
 
 
@@ -46,6 +47,7 @@ class InfoBandeja:
     ab: bool = False
     grupos: tuple[tuple[str, tuple[int, ...]], ...] = field(default_factory=tuple)  # (perfil, monitores)
     atajos: dict[tuple[str, str], str] = field(default_factory=dict)  # ("accion", "siguiente") / ("perfil", "Código") -> «Ctrl+Alt+P»
+    actualizacion: str | None = None  # versión nueva conocida (p. ej. «1.2.0»), si la hay
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,9 @@ def construir_menu(info: InfoBandeja) -> list[ItemMenu]:
     def atajo(tipo: str, nombre: str) -> str | None:
         return info.atajos.get((tipo, nombre))
 
+    nueva = [ItemMenu(f"Hay una versión nueva: {info.actualizacion}…", ACTUALIZACION), SEPARADOR] if info.actualizacion else []
     return [
+        *nueva,
         ItemMenu("Mostrar panel", MOSTRAR_OCULTAR, predeterminado=True, atajo=atajo("accion", "panel")),
         ItemMenu("Activo", ALTERNAR_ACTIVO, marcado=info.activo_on, atajo=atajo("accion", "activo")),
         SEPARADOR,
@@ -88,12 +92,16 @@ def construir_menu(info: InfoBandeja) -> list[ItemMenu]:
 
 def texto_emergente(info: InfoBandeja) -> str:
     """«Vislumbra · activo · Oscuro (1, 2) · Código (3)»"""
+    sufijo = f" · versión nueva {info.actualizacion}" if info.actualizacion else ""
     if not info.activo_on:
-        return "Vislumbra · desactivado"
+        return "Vislumbra · desactivado" + sufijo
     partes = ["Vislumbra", "A/B: pantalla original" if info.ab else "activo"]
     partes += [f"{nombre} ({', '.join(map(str, nums))})" for nombre, nums in info.grupos]
-    texto = " · ".join(partes)
-    return texto if len(texto) <= LIMITE_TEXTO_EMERGENTE else texto[: LIMITE_TEXTO_EMERGENTE - 1] + "…"
+    base = " · ".join(partes)
+    disponible = LIMITE_TEXTO_EMERGENTE - len(sufijo)  # el aviso de versión nueva siempre cabe; se recorta lo demás
+    if len(base) > disponible:
+        base = base[: disponible - 1] + "…"
+    return base + sufijo
 
 
 def cargar_icono(activo: bool = True, tamano: int = TAMANO_ICONO) -> Image.Image:

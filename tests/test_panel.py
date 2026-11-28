@@ -736,3 +736,30 @@ def test_el_engranaje_y_un_aviso_largo_no_cambian_el_tamano_de_la_ventana(montaj
     p.raiz.update_idletasks()
     assert p.raiz.winfo_reqwidth() == ancho
     assert p.raiz.winfo_reqheight() >= alto  # un aviso largo puede crecer en alto, nunca en ancho
+
+
+# --- Aviso de versión nueva en el engranaje (fase 8) ---------------------------------------------------------------
+def test_el_engranaje_muestra_un_punto_cuando_hay_version_nueva(montaje):
+    p, *_ = montaje
+    assert p.btn_ajustes.insignia is False
+    p.marcar_actualizacion("1.2.0")
+    assert p.btn_ajustes.insignia is True
+    p.marcar_actualizacion(None)
+    assert p.btn_ajustes.insignia is False
+
+
+def test_ajustes_se_abre_en_actualizaciones_si_hay_version_nueva(montaje):
+    from vislumbra import actualizaciones as ac
+
+    p, estado, ctl, _ = montaje
+    llamadas = []
+    p.abrir_dialogo_ajustes = lambda *args, **kw: llamadas.append(kw)
+    p.abrir_ajustes()
+    assert llamadas[-1]["seccion"] == "general"
+    n = ac.Novedad("1.2.0", "2026-12-01", "x", ac.PAGINA_RELEASES)
+    ctl.ultima_actualizacion = ac.Resultado(ac.NUEVA, "1.1.6", "1.2.0", ac.PAGINA_RELEASES, (n,))
+    p.abrir_ajustes()
+    assert llamadas[-1]["seccion"] == "actualizaciones"
+    ctl.ultima_actualizacion = ac.Resultado(ac.AL_DIA, "1.2.0", "1.2.0", ac.PAGINA_RELEASES, (n,))
+    p.abrir_ajustes()
+    assert llamadas[-1]["seccion"] == "general"

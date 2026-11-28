@@ -259,8 +259,21 @@ class BotonEngranaje(Boton):
     """Botón cuadrado con un engranaje **dibujado** (no es un carácter: Tk tarda ~76 ms la primera vez que pinta un
     símbolo que no está en la fuente, y se notaría como un tirón; lección de I-13)."""
 
+    insignia = False  # punto de aviso (p. ej. hay una versión nueva); se cambia con ``configure(insignia=...)``
+
     def __init__(self, master, comando: Callable[[], None] | None = None, lado: int = 32):
         super().__init__(master, "", comando, alto=lado, ancho=lado, relleno=0)
+
+    def configure(self, cnf=None, **kw):
+        if cnf:
+            kw = {**cnf, **kw}
+        if "insignia" in kw:
+            self.insignia = bool(kw.pop("insignia"))
+            self._dibujar()
+        if kw:
+            super().configure(**kw)
+
+    config = configure
 
     def _contenido(self, w: float, h: float, color_texto: str, relleno: str) -> None:
         cx, cy = w / 2, h / 2
@@ -269,6 +282,9 @@ class BotonEngranaje(Boton):
             joinstyle="round",
         )
         self.create_oval(cx - px(2.8), cy - px(2.8), cx + px(2.8), cy + px(2.8), fill=relleno, outline="")  # el agujero
+        if self.insignia:  # punto de aviso arriba a la derecha, con un borde del color del botón para que se separe del engranaje
+            r, x, y = px(5), w - px(7.5), px(7.5)
+            self.create_oval(x - r, y - r, x + r, y + r, fill=AVISO, outline=relleno, width=px(1.5))
 
 
 # --- Barra lateral de secciones ---------------------------------------------------------------------------

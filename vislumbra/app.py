@@ -246,7 +246,7 @@ class App:
         self._info = tray.InfoBandeja(
             activo_on=e.activo_on, perfil_activo=e.activo, perfiles=tuple(e.nombres()), ab=e.ab and e.activo_on,
             grupos=tuple(e.grupos()), arranque=self._arranque_activo,
-            atajos={k: c.mostrar() for k, c in e.atajos.elementos()},
+            atajos={k: c.mostrar() for k, c in e.atajos.elementos()}, actualizacion=self._version_nueva(),
         )
         if self.bandeja is not None:
             self.bandeja.actualizar()
@@ -330,9 +330,9 @@ class App:
             elif accion == tray.ATAJOS:
                 self.panel.mostrar()
                 self.panel.abrir_atajos()
-            elif accion == tray.AJUSTES:
+            elif accion in (tray.AJUSTES, tray.ACTUALIZACION):
                 self.panel.mostrar()
-                self.panel.abrir_ajustes()
+                self.panel.abrir_ajustes()  # con una versión nueva conocida se abre en Actualizaciones
             elif accion == tray.PROGRAMAS:
                 self.panel.mostrar()
                 self.panel.abrir_programas()
@@ -469,6 +469,17 @@ class App:
 
     def recordar_actualizacion(self, resultado: actualizaciones.Resultado) -> None:
         self.ultima_actualizacion = resultado
+        self._indicar_actualizacion()
+
+    def _version_nueva(self) -> str | None:
+        r = self.ultima_actualizacion
+        return r.ultima if r is not None and r.estado == actualizaciones.NUEVA else None
+
+    def _indicar_actualizacion(self) -> None:
+        """Punto en el engranaje y entrada en la bandeja mientras haya una versión nueva conocida."""
+        if self.panel is not None:
+            self.panel.marcar_actualizacion(self._version_nueva())
+        self._actualizar_info()
 
     def _buscar_actualizacion_auto(self) -> None:
         """Casilla «Buscar al abrir la app»: una sola vez, en un hilo, sin molestar si falla."""
@@ -493,7 +504,10 @@ class App:
         if self._cerrando:
             return
         self.ultima_actualizacion = r
+        self._indicar_actualizacion()
         if r.estado != actualizaciones.NUEVA:
+            self._registrar(f"Búsqueda automática de actualizaciones: al día ({r.instalada}).")
+            self.panel.mensaje(f"Vislumbra está al día ({r.instalada}).", TEXTO_SUAVE, 8)  # que se vea que la búsqueda ocurrió
             return
         texto = f"Hay una versión nueva: {r.ultima} (tienes la {r.instalada}). Ábrela en Ajustes (el engranaje) → Actualizaciones."
         self._registrar(f"Versión nueva disponible: {r.ultima}.")

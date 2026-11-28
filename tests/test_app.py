@@ -639,6 +639,7 @@ def test_con_la_casilla_marcada_busca_una_vez_al_abrir_y_avisa_si_hay_version_nu
     assert entorno.comprobaciones == 1 and a.ultima_actualizacion.ultima == "9.0.0"
     assert avisos and "versión nueva" in avisos[0][0].lower() and "9.0.0" in avisos[0][1]
     assert "9.0.0" in a.panel.lbl_aviso.cget("text")
+    assert a.panel.btn_ajustes.insignia is True and a._info.actualizacion == "9.0.0"  # indicadores que no dependen de Windows
     procesar(a, lambda: False, 0.2)
     assert entorno.comprobaciones == 1  # una sola vez, no periódica
 
@@ -649,7 +650,9 @@ def test_si_esta_al_dia_no_molesta(entorno):
     a.iniciar()
     avisos = con_bandeja_falsa(a)
     assert procesar(a, lambda: a.ultima_actualizacion is not None)
-    assert avisos == [] and a.panel.lbl_aviso.cget("text") == ""
+    assert avisos == []  # nada de notificaciones de Windows...
+    assert "al día" in a.panel.lbl_aviso.cget("text") and "1.1.5" in a.panel.lbl_aviso.cget("text")  # ...pero se ve que la búsqueda ocurrió
+    assert a.panel.btn_ajustes.insignia is False and a._info.actualizacion is None
 
 
 @pytest.mark.parametrize("fallo", ["actualizaciones", "raro"])
@@ -1399,3 +1402,22 @@ def test_con_la_ventana_de_energia_de_verdad_un_aviso_de_reanudar_recupera_la_ap
     assert procesar(a, lambda: a.aplicador.vivo and len(entorno.sesiones) == 2)
     a._parar_todo()
     assert not entorno.energia.vivo
+
+
+def test_el_resultado_de_una_busqueda_manual_tambien_enciende_o_apaga_los_indicadores(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    a.recordar_actualizacion(resultado_de_actualizacion())
+    assert a.panel.btn_ajustes.insignia is True and a._info.actualizacion == "9.0.0"
+    a.recordar_actualizacion(resultado_de_actualizacion("al_dia", "1.1.5"))
+    assert a.panel.btn_ajustes.insignia is False and a._info.actualizacion is None
+
+
+def test_la_entrada_de_version_nueva_de_la_bandeja_abre_ajustes_en_actualizaciones(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    a.recordar_actualizacion(resultado_de_actualizacion())
+    llamadas = []
+    a.panel.abrir_dialogo_ajustes = lambda *args, **kw: llamadas.append(kw)
+    a._atender_bandeja(tray.ACTUALIZACION, None)
+    assert llamadas and llamadas[0]["seccion"] == "actualizaciones" and a.panel.visible
