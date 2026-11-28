@@ -7,10 +7,12 @@ muestra y espera el resultado; las pruebas usan ``Dialogo`` directamente.
 
 from __future__ import annotations
 
+import queue
+import threading
 import tkinter as tk
 from collections.abc import Callable
 
-from . import sistema, teclado
+from . import actualizaciones, sistema, teclado
 from .atajos import ACCION as ACCION_ATAJO
 from .atajos import ACCIONES as ACCIONES_ATAJOS
 from .atajos import ETIQUETAS as ETIQUETAS_ATAJOS
@@ -19,7 +21,7 @@ from .estado import Estado
 from .perfiles import ErrorPerfil
 from .programas import ALCANCE_ACTIVO, ALCANCE_VENTANA, alcance_de_monitor, clave_de_alcance
 from .widgets import (
-    ACENTO, AVISO, PELIGRO, TEXTO_SUAVE, BORDE_BOTON, BORDE_VENTANA, CABECERA, CAMPO, FONDO_VENTANA, LINEA, PISTA, TEXTO, Boton, CampoRedondo, Selector, Tarjeta,
+    ACENTO, AVISO, PELIGRO, TEXTO_SUAVE, BORDE_BOTON, BORDE_VENTANA, CABECERA, CAMPO, FONDO_VENTANA, LINEA, PISTA, TEXTO, Boton, CampoRedondo, Casilla, Selector, Tarjeta,
     fuente, nueva_posicion, px, rect_redondeado,
 )
 
@@ -556,3 +558,175 @@ class DialogoAtajos(Dialogo):
 
 def atajos(raiz: tk.Misc, estado: Estado, gestor, al_cambiar: Callable[[], None], resultados: Callable[[], dict] | None = None) -> None:
     ejecutar(raiz, DialogoAtajos(raiz, estado, gestor, al_cambiar, resultados))
+
+
+# --- Ajustes: actualizaciones y atajos (fase 7) --------------------------------------------------------------------
+class DialogoAjustes(Dialogo):
+    """Ventana de Ajustes: **Actualizaciones** (buscar, descargar, novedades y la casilla de buscar al abrir) y **Atajos**.
+
+    Buscar una versión nueva es lo único que usa la red (``actualizaciones.py``): ocurre solo al pulsar el botón, nunca al
+    abrir esta ventana. La consulta va en un hilo y el resultado vuelve por una cola que este diálogo vacía cada 100 ms (el
+    hilo no toca ningún widget). El ancho es fijo: los mensajes largos se parten en líneas, no ensanchan la ventana.
+    """
+
+    ANCHO_NOTAS = 62  # caracteres
+
+    def __init__(
+        self, raiz: tk.Misc, estado: Estado, al_cambiar: Callable[[], None], *, version: str,
+        comprobar: Callable[[], object], ultimo: Callable[[], object] = lambda: None,
+        al_resultado: Callable[[object], None] = lambda r: None,
+        abrir_pagina: Callable[[str], bool] = actualizaciones.abrir_pagina, abrir_atajos: Callable[[], None] = lambda: None,
+    ):
+        super().__init__(raiz, "Ajustes", f"Vislumbra {version}", [("Cerrar", None, "activo")])
+        self.estado, self._al_cambiar, self._version = estado, al_cambiar, version
+        self._comprobar, self._al_resultado = comprobar, al_resultado
+        self._abrir_pagina, self._abrir_atajos = abrir_pagina, abrir_atajos
+        self._resultados: queue.Queue = queue.Queue()
+        self._buscando = False
+        self._sondeo: str | None = None
+        self._url_descarga = ""
+        self.lbl_version = self._cuerpo.winfo_children()[0]  # la línea «Vislumbra 1.1.5» del mensaje base
+        marco = tk.Frame(self._cuerpo, bg=FONDO_VENTANA)
+        marco.pack(before=self._fila, fill="x", pady=(px(10), 0))
+        ancho_msg = px(self.ANCHO_TEXTO + 100)  # menos que el recuadro de novedades: los mensajes largos se parten, no ensanchan
+
+        def titulo(texto: str, arriba: int = 8) -> None:
+            tk.Label(marco, text=texto, bg=FONDO_VENTANA, fg=TEXTO, font=fuente(12, True), anchor="w").pack(fill="x", pady=(px(arriba), px(4)))
+
+        titulo("Actualizaciones", 0)
+        fila = tk.Frame(marco, bg=FONDO_VENTANA)
+        fila.pack(fill="x")
+        self.btn_buscar = Boton(fila, "Buscar actualizaciones", self.buscar, estilo="activo", minimo=76)
+        self.btn_buscar.pack(side="left")
+        self.btn_descargar = Boton(fila, "Descargar", self._descargar, minimo=76)  # solo se muestra si hay versión nueva
+        self.lbl_estado = tk.Label(marco, text="", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12), anchor="w", justify="left", wraplength=ancho_msg)
+        self.lbl_estado.pack(fill="x", pady=(px(8), 0))
+        self.var_al_abrir = tk.BooleanVar(master=self, value=estado.actualizaciones_al_abrir)
+        self.chk_al_abrir = Casilla(marco, "Buscar al abrir la app", self.var_al_abrir, self._al_abrir_cambiado)
+        self.chk_al_abrir.pack(anchor="w", pady=(px(6), 0))
+        info = tk.Label(
+            marco, text="Solo se conecta con GitHub para preguntar por versiones nuevas; no envía datos tuyos.",
+            bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(11), anchor="w", justify="left", wraplength=ancho_msg,
+        )
+        info.pack(fill="x")
+        titulo("Novedades")
+        caja = tk.Frame(marco, bg=BORDE_BOTON, padx=1, pady=1)
+        caja.pack(fill="x")
+        self.notas = tk.Text(
+            caja, width=self.ANCHO_NOTAS, height=9, wrap="word", bg=CAMPO, fg=TEXTO, relief="flat", bd=0, highlightthickness=0,
+            padx=px(10), pady=px(8), font=fuente(12), insertbackground=TEXTO, cursor="arrow", spacing1=px(1), spacing3=px(1),
+        )
+        self.notas.pack(fill="x")
+        for etiqueta in (self.lbl_estado, info):  # el recuadro de novedades marca el ancho: los textos se parten antes de llegar a él
+            etiqueta.configure(wraplength=self.notas.winfo_reqwidth() - px(12))
+        self.notas.tag_configure("version", font=fuente(12, True), foreground=ACENTO, spacing1=px(6))
+        self.notas.tag_configure("suave", foreground=TEXTO_SUAVE)
+        titulo("Atajos", 12)
+        self.btn_atajos = Boton(marco, "Atajos de teclado…", self._atajos, minimo=76)
+        self.btn_atajos.pack(anchor="w")
+        previo = ultimo()
+        if previo is not None:
+            self._mostrar(previo)
+        else:
+            self._estado("Aún no se ha buscado. Pulsa «Buscar actualizaciones».", TEXTO_SUAVE)
+            self._notas_texto("Las novedades de cada versión aparecen al buscar actualizaciones.")
+
+    # -- mostrar -------------------------------------------------------------------------------------------------
+    def _estado(self, texto: str, color_: str) -> None:
+        self.lbl_estado.configure(text=texto, fg=color_)
+
+    def _notas_texto(self, texto: str) -> None:
+        self.notas.configure(state="normal")
+        self.notas.delete("1.0", "end")
+        self.notas.insert("end", texto, "suave")
+        self.notas.configure(state="disabled")
+
+    def _mostrar(self, r) -> None:
+        """Pone en pantalla un ``actualizaciones.Resultado``."""
+        self.btn_buscar.configure(estilo="normal" if r.estado == actualizaciones.NUEVA else "activo")  # lo destacado es lo siguiente a hacer
+        if r.estado == actualizaciones.NUEVA:
+            self._estado(f"● Hay una versión nueva: {r.ultima} (tienes la {r.instalada}).", AVISO)
+            self._url_descarga = r.url
+            self.btn_descargar.configure(text=f"Descargar la versión {r.ultima}", estilo="activo")
+            self.btn_descargar.pack(side="left", padx=(px(8), 0))
+        else:
+            self._estado(f"Estás al día ({r.instalada}).", ACENTO)
+            self._url_descarga = ""
+            self.btn_descargar.pack_forget()
+        self.notas.configure(state="normal")
+        self.notas.delete("1.0", "end")
+        for n in r.novedades:
+            self.notas.insert("end", f"{n.version}" + (f" · {n.fecha}" if n.fecha else "") + "\n", "version")
+            self.notas.insert("end", (n.notas or "Sin notas.") + "\n")
+        self.notas.configure(state="disabled")
+        self.notas.yview_moveto(0)
+
+    # -- buscar --------------------------------------------------------------------------------------------------
+    def buscar(self) -> None:
+        if self._buscando:
+            return
+        self._buscando = True
+        self.btn_buscar.configure(state="disabled", text="Buscando…")
+        self._estado("Buscando en GitHub…", TEXTO_SUAVE)
+        threading.Thread(target=self._consultar, name="vislumbra-actualizaciones", daemon=True).start()
+        self._sondeo = self.after(100, self._recoger)
+
+    def _consultar(self) -> None:
+        """Hilo aparte: no toca ningún widget, solo deja el resultado (o el error) en la cola."""
+        try:
+            self._resultados.put(("ok", self._comprobar()))
+        except actualizaciones.ErrorActualizacion as e:
+            self._resultados.put(("error", str(e)))
+        except Exception:  # noqa: BLE001 - cualquier fallo inesperado se dice sin romper la ventana
+            self._resultados.put(("error", "No se pudo comprobar. Inténtalo de nuevo más tarde."))
+
+    def _recoger(self) -> None:
+        self._sondeo = None
+        try:
+            tipo, dato = self._resultados.get_nowait()
+        except queue.Empty:
+            self._sondeo = self.after(100, self._recoger)
+            return
+        self._buscando = False
+        self.btn_buscar.configure(state="normal", text="Buscar actualizaciones")
+        if tipo == "ok":
+            self._mostrar(dato)
+            self._al_resultado(dato)
+        else:
+            self._estado(dato if dato.startswith("No se pudo") else f"No se pudo comprobar: {dato}", PELIGRO)
+            self.btn_descargar.pack_forget()
+
+    def _descargar(self) -> None:
+        if self._url_descarga and not self._abrir_pagina(self._url_descarga):
+            self._estado("No se pudo abrir el navegador. Ve a la página de Releases del proyecto en GitHub.", PELIGRO)
+
+    # -- casilla y atajos ------------------------------------------------------------------------------------------
+    def _al_abrir_cambiado(self) -> None:
+        self.estado.poner_actualizaciones_al_abrir(bool(self.var_al_abrir.get()))
+        self._al_cambiar()
+
+    def _atajos(self) -> None:
+        self._abrir_atajos()
+        try:  # el diálogo de atajos soltó la captura al cerrarse: se recupera
+            self.grab_set()
+        except tk.TclError:
+            pass
+        self.focus_force()
+
+    def _cerrar(self, valor: object) -> None:
+        if self._sondeo is not None:
+            try:
+                self.after_cancel(self._sondeo)
+            except tk.TclError:
+                pass
+            self._sondeo = None
+        super()._cerrar(valor)
+
+
+def ajustes(
+    raiz: tk.Misc, estado: Estado, al_cambiar: Callable[[], None], *, version: str, comprobar: Callable[[], object],
+    ultimo: Callable[[], object], al_resultado: Callable[[object], None], abrir_atajos: Callable[[], None],
+) -> None:
+    ejecutar(raiz, DialogoAjustes(
+        raiz, estado, al_cambiar, version=version, comprobar=comprobar, ultimo=ultimo, al_resultado=al_resultado, abrir_atajos=abrir_atajos,
+    ))

@@ -445,3 +445,187 @@ def test_los_perfiles_se_listan_con_sus_atajos_al_abrir(ventana):
         assert d.combinacion_de(("perfil", "Código")) is None
     finally:
         d.destroy()
+
+
+# --- Ajustes: actualizaciones y atajos (fase 7). Nada toca la red: la comprobación es una función falsa ----------------------
+def _resultado(estado="nueva", instalada="1.1.5", ultima="1.2.0", notas_larga=False):
+    from vislumbra import actualizaciones as ac
+
+    cuerpo = "Nuevo en esta versión. " * (80 if notas_larga else 1)
+    novedades = (
+        ac.Novedad(ultima, "2026-12-01", cuerpo, f"https://github.com/dedalexcr7/vislumbra/releases/tag/v{ultima}"),
+        ac.Novedad("1.1.0", "2026-11-28", "Panel más fluido.", "https://github.com/dedalexcr7/vislumbra/releases/tag/v1.1.0"),
+    )
+    return ac.Resultado(estado, instalada, ultima, novedades[0].url, novedades)
+
+
+class _Ajustes:
+    """Diálogo de ajustes con todo lo de fuera sustituido: cuenta llamadas y guarda lo que ocurre."""
+
+    def __init__(self, ventana, resultado=None, ultimo=None, version="1.1.5"):
+        self.estado = _estado_de_prueba()
+        self.llamadas, self.cambios, self.guardados, self.paginas, self.atajos = 0, [], [], [], []
+        self.resultado, self.espera = resultado if resultado is not None else _resultado(), None
+
+        def comprobar():
+            self.llamadas += 1
+            if self.espera is not None:
+                self.espera.wait(3)
+            if isinstance(self.resultado, BaseException):
+                raise self.resultado
+            return self.resultado
+
+        self.d = dialogos.DialogoAjustes(
+            ventana, self.estado, lambda: self.cambios.append(1), version=version, comprobar=comprobar,
+            ultimo=lambda: ultimo, al_resultado=self.guardados.append,
+            abrir_pagina=lambda url: self.paginas.append(url) or True, abrir_atajos=lambda: self.atajos.append(1),
+        )
+
+    def esperar(self, condicion, segundos=3.0):
+        import time
+
+        limite = time.monotonic() + segundos
+        while time.monotonic() < limite:
+            self.d.update()
+            if condicion():
+                return True
+            time.sleep(0.01)
+        return False
+
+
+@pytest.fixture
+def ajustes(ventana):
+    creados = []
+
+    def crear(**kw):
+        a = _Ajustes(ventana, **kw)
+        creados.append(a)
+        return a
+
+    yield crear
+    for a in creados:
+        if a.d.winfo_exists():
+            a.d.destroy()
+
+
+def test_ajustes_muestra_la_version_y_no_busca_nada_por_su_cuenta(ajustes):
+    a = ajustes()
+    assert a.llamadas == 0
+    assert "1.1.5" in a.d.lbl_version.cget("text")
+    assert not a.d.var_al_abrir.get()  # desmarcada por defecto
+    assert "Aún no" in a.d.lbl_estado.cget("text")
+    assert a.d.btn_descargar.winfo_manager() == ""  # sin versión nueva no hay botón de descarga
+
+
+def test_buscar_con_version_nueva_la_muestra_y_ofrece_descargarla(ajustes):
+    a = ajustes()
+    a.d.btn_buscar.invocar()
+    assert a.d.btn_buscar.cget("state") == "disabled" and "Buscando" in a.d.lbl_estado.cget("text")
+    assert a.esperar(lambda: a.d.btn_descargar.winfo_manager() != "")
+    assert "1.2.0" in a.d.lbl_estado.cget("text") and a.d.btn_descargar.cget("text") == "Descargar la versión 1.2.0"
+    assert a.d.btn_buscar.cget("state") == "normal" and a.llamadas == 1
+    notas = a.d.notas.get("1.0", "end")
+    assert "1.2.0 · 2026-12-01" in notas and "1.1.0 · 2026-11-28" in notas and "Panel más fluido." in notas
+    assert a.guardados == [a.resultado]  # la app se queda con el último resultado
+    assert a.d.btn_buscar._estilo == "normal" and a.d.btn_descargar._estilo == "activo"  # lo destacado es descargar
+    a.d.btn_descargar.invocar()
+    assert a.paginas == [a.resultado.url]
+
+
+def test_buscar_estando_al_dia(ajustes):
+    a = ajustes(resultado=_resultado("al_dia", instalada="1.2.0", ultima="1.2.0"))
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: "al día" in a.d.lbl_estado.cget("text"))
+    assert a.d.btn_descargar.winfo_manager() == "" and "1.2.0" in a.d.lbl_estado.cget("text")
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("fallo raro")])
+def test_un_error_se_dice_con_claridad_y_se_puede_reintentar(ajustes, error):
+    from vislumbra import actualizaciones as ac
+
+    a = ajustes(resultado=error or ac.ErrorActualizacion("No se pudo conectar con GitHub (¿sin conexión?)."))
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: a.d.btn_buscar.cget("state") == "normal" and a.llamadas == 1)
+    texto = a.d.lbl_estado.cget("text")
+    assert ("sin conexión" in texto) if error is None else ("No se pudo comprobar" in texto)
+    assert a.d.btn_descargar.winfo_manager() == "" and a.guardados == []
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: a.llamadas == 2)
+
+
+def test_pulsar_buscar_otra_vez_mientras_busca_no_lanza_otra_consulta(ajustes):
+    import threading
+
+    a = ajustes()
+    a.espera = threading.Event()
+    a.d.btn_buscar.invocar()
+    a.d.buscar()
+    a.d.buscar()
+    assert a.esperar(lambda: a.llamadas == 1) and a.llamadas == 1
+    a.espera.set()
+    assert a.esperar(lambda: a.d.btn_descargar.winfo_manager() != "")
+    assert a.llamadas == 1
+
+
+def test_al_abrir_enseña_el_ultimo_resultado_sin_volver_a_consultar(ajustes):
+    a = ajustes(ultimo=_resultado())
+    assert a.llamadas == 0 and a.d.btn_descargar.winfo_manager() != ""
+    assert "1.2.0" in a.d.lbl_estado.cget("text") and "Panel más fluido." in a.d.notas.get("1.0", "end")
+
+
+def test_la_casilla_de_buscar_al_abrir_se_guarda(ajustes):
+    a = ajustes()
+    a.d.var_al_abrir.set(True)
+    a.d._al_abrir_cambiado()
+    assert a.estado.actualizaciones_al_abrir is True and a.cambios == [1]
+    a.d.var_al_abrir.set(False)
+    a.d._al_abrir_cambiado()
+    assert a.estado.actualizaciones_al_abrir is False and a.cambios == [1, 1]
+
+
+def test_la_casilla_parte_del_valor_guardado(ventana):
+    est = _estado_de_prueba()
+    est.poner_actualizaciones_al_abrir(True)
+    d = dialogos.DialogoAjustes(ventana, est, lambda: None, version="1.1.5", comprobar=lambda: None)
+    try:
+        assert d.var_al_abrir.get() is True
+    finally:
+        d.destroy()
+
+
+def test_el_boton_de_atajos_abre_el_dialogo_de_atajos(ajustes):
+    a = ajustes()
+    a.d.btn_atajos.invocar()
+    assert a.atajos == [1]
+
+
+def test_cerrar_con_una_busqueda_en_marcha_no_da_errores(ajustes):
+    import threading
+
+    a = ajustes()
+    a.espera = threading.Event()
+    a.d.btn_buscar.invocar()
+    a.d.botones[0].invocar()  # «Cerrar»
+    assert not a.d.winfo_exists()
+    a.espera.set()
+    import time
+
+    time.sleep(0.2)  # el hilo termina y no hay nada a lo que escribir: no debe fallar
+
+
+def test_la_ventana_de_ajustes_no_cambia_de_ancho_con_resultados_largos(ajustes):
+    from vislumbra import actualizaciones as ac
+
+    a = ajustes()
+    a.d.update_idletasks()
+    ancho = a.d.winfo_reqwidth()
+    a.resultado = _resultado(notas_larga=True, ultima="12.34.567")
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: a.d.btn_descargar.winfo_manager() != "")
+    a.d.update_idletasks()
+    assert a.d.winfo_reqwidth() == ancho
+    a.resultado = ac.ErrorActualizacion("Un mensaje de error larguísimo " * 12)
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: a.llamadas == 2 and a.d.btn_buscar.cget("state") == "normal")
+    a.d.update_idletasks()
+    assert a.d.winfo_reqwidth() == ancho
