@@ -157,7 +157,9 @@ def actualizar(raiz_tk, veces=5):
 
 def test_poner_en_barra_de_tareas_cambia_el_estilo_de_la_ventana(ventana_real):
     assert not estilo_extendido(ventana_real) & 0x40000  # una ventana sin borde no es «ventana de aplicación»: sin botón en la barra
+    assert sistema.en_barra_de_tareas(ventana_real) is False
     assert sistema.poner_en_barra_de_tareas(ventana_real) is True
+    assert sistema.en_barra_de_tareas(ventana_real) is True
     despues = estilo_extendido(ventana_real)
     assert despues & 0x40000 and not despues & 0x80  # ahora es una ventana normal de la barra de tareas
     assert sistema.poner_en_barra_de_tareas(ventana_real) is True  # se puede repetir
@@ -177,8 +179,17 @@ def test_minimizar_y_restaurar_con_ventana_sin_borde(ventana_real, raiz_tk):
     assert not sistema.esta_minimizada(ventana_real)
 
 
-def test_una_ventana_oculta_no_esta_minimizada_ni_en_primer_plano(ventana_real):
-    assert not sistema.esta_minimizada(ventana_real) and not sistema.es_primer_plano(ventana_real)
+def test_una_ventana_oculta_no_esta_minimizada_ni_descubierta(ventana_real):
+    assert not sistema.esta_minimizada(ventana_real) and not sistema.esta_descubierta(ventana_real)
+
+
+def test_una_ventana_minimizada_no_esta_descubierta(ventana_real, raiz_tk):
+    sistema.poner_en_barra_de_tareas(ventana_real)
+    ventana_real.deiconify()
+    actualizar(raiz_tk)
+    sistema.minimizar(ventana_real)
+    actualizar(raiz_tk)
+    assert not sistema.esta_descubierta(ventana_real)
 
 
 def test_traer_al_frente_no_la_deja_siempre_encima(ventana_real, raiz_tk):
@@ -195,7 +206,7 @@ def test_traer_al_frente_no_la_deja_siempre_encima(ventana_real, raiz_tk):
     assert not ventana_real.attributes("-topmost")
 
 
-@pytest.mark.parametrize("funcion", ["poner_en_barra_de_tareas", "minimizar", "restaurar", "esta_minimizada", "es_primer_plano", "traer_al_frente"])
+@pytest.mark.parametrize("funcion", ["poner_en_barra_de_tareas", "en_barra_de_tareas", "minimizar", "restaurar", "esta_minimizada", "esta_descubierta", "traer_al_frente"])
 def test_con_algo_que_no_es_una_ventana_no_fallan(funcion):
     assert getattr(sistema, funcion)(None) is False
     assert getattr(sistema, funcion)(object()) is False

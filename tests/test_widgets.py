@@ -219,3 +219,17 @@ def test_el_engranaje_puede_llevar_un_punto_de_aviso(ventana):
     b.configure(insignia=False)
     assert len(b.find_all()) == sin
     b.destroy()
+
+
+def test_el_boton_minimizar_se_dibuja_sin_texto_y_responde(ventana):
+    pulsado = []
+    b = widgets.BotonMinimizar(ventana, lambda: pulsado.append(1))
+    b.pack()
+    ventana.update_idletasks()
+    b._dibujar()
+    tipos = {b.type(i) for i in b.find_all()}
+    assert "text" not in tipos and "line" in tipos  # una raya dibujada, no un carácter de la fuente (I-13)
+    assert b.winfo_reqwidth() == widgets.px(32) and b.winfo_reqheight() == widgets.px(32)
+    b.invocar()
+    assert pulsado == [1]
+    b.destroy()

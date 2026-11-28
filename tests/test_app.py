@@ -1622,3 +1622,14 @@ def test_la_busqueda_automatica_empieza_pronto_y_se_ve_que_busca(entorno):
     a.iniciar()
     assert procesar(a, lambda: "Buscando actualizaciones" in a.panel.lbl_aviso.cget("text") or a.ultima_actualizacion is not None)
     assert procesar(a, lambda: a.ultima_actualizacion is not None) and a.panel.btn_ajustes.insignia is True
+
+
+# --- Fase 9: el panel como una aplicación más de la barra de tareas -------------------------------------------------------
+def test_el_clic_de_la_bandeja_y_el_atajo_del_panel_alternan_con_la_logica_de_primer_plano(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    llamadas = []
+    a.panel.alternar = lambda: llamadas.append(1)
+    a._atender_bandeja(tray.MOSTRAR_OCULTAR, None)
+    a._atender_atajo(("accion", "panel"))
+    assert llamadas == [1, 1]

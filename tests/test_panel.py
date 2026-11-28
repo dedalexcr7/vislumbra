@@ -781,3 +781,121 @@ def test_ajustes_recibe_del_controlador_lo_necesario_para_actualizar(montaje):
     kw = llamadas[1]
     assert kw["puede_actualizar"](1) is None and kw["preparar"](1, None, None) == "preparada" and kw["instalar"]("x") is True
     assert kw["carpeta_instalacion"] == "C:/Prueba"
+
+
+# --- Barra de tareas, minimizar y primer plano (fase 9) --------------------------------------------------------------------
+@pytest.fixture
+def barra(montaje, monkeypatch):
+    """El panel con las llamadas a Windows sustituidas por espías: no se muestra nada de verdad."""
+    p, estado, ctl, reloj = montaje
+    llamadas = []
+    estado_ventana = {"minimizada": False, "descubierta": False}
+
+    def espia(nombre, valor=True):
+        def f(*args, **kw):
+            llamadas.append(nombre)
+            return valor
+        return f
+
+    en_barra = {"si": False}
+    monkeypatch.setattr(panel.sistema, "poner_en_barra_de_tareas", lambda v: llamadas.append("barra") or en_barra.update(si=True) or True)
+    monkeypatch.setattr(panel.sistema, "en_barra_de_tareas", lambda v: en_barra["si"])
+    monkeypatch.setattr(panel.sistema, "traer_al_frente", espia("frente"))
+    monkeypatch.setattr(panel.sistema, "minimizar", espia("minimizar"))
+    monkeypatch.setattr(panel.sistema, "restaurar", lambda v: llamadas.append("restaurar") or estado_ventana.update(minimizada=False) or True)
+    monkeypatch.setattr(panel.sistema, "esta_minimizada", lambda v: estado_ventana["minimizada"])
+    monkeypatch.setattr(panel.sistema, "esta_descubierta", lambda v: estado_ventana["descubierta"])
+    monkeypatch.setattr(panel.sistema, "redondear_ventana", espia("redondear"))
+    yield p, llamadas, estado_ventana
+    p.raiz.withdraw()
+
+
+def test_el_panel_ya_no_es_siempre_encima(montaje):
+    p, *_ = montaje
+    assert not p.raiz.attributes("-topmost")
+
+
+def test_la_cabecera_tiene_minimizar_ademas_de_cerrar(barra):
+    p, llamadas, _ = barra
+    assert p.btn_minimizar.winfo_manager() != ""
+    p.btn_minimizar.invocar()
+    assert llamadas == ["minimizar"]
+
+
+def test_mostrar_pone_el_panel_en_la_barra_de_tareas_y_lo_trae_al_frente(barra):
+    p, llamadas, _ = barra
+    p.mostrar()
+    assert p.visible and "barra" in llamadas and llamadas[-1] == "frente"
+    assert llamadas.index("barra") < llamadas.index("frente")
+
+
+def test_mostrar_con_el_panel_minimizado_lo_restaura(barra):
+    p, llamadas, ventana = barra
+    p.mostrar()
+    ventana["minimizada"] = True
+    llamadas.clear()
+    p.mostrar()
+    assert "restaurar" in llamadas and llamadas[-1] == "frente"
+
+
+def test_cerrar_lo_manda_a_la_bandeja_y_deja_de_estar_visible(barra):
+    p, *_ = barra
+    p.mostrar()
+    p.ocultar()
+    assert not p.visible
+
+
+def test_minimizar_lo_deja_en_la_barra_de_tareas_pero_no_oculto(barra):
+    p, llamadas, ventana = barra
+    p.mostrar()
+    p.minimizar()
+    ventana["minimizada"] = True
+    assert p.visible and p.minimizada and llamadas.count("minimizar") == 1
+
+
+def test_alternar_oculto_lo_muestra(barra):
+    p, llamadas, _ = barra
+    assert not p.visible
+    p.alternar()
+    assert p.visible and "frente" in llamadas
+
+
+def test_alternar_con_el_panel_a_la_vista_lo_oculta(barra):
+    p, llamadas, ventana = barra
+    p.mostrar()
+    ventana["descubierta"] = True
+    p.alternar()
+    assert not p.visible
+
+
+def test_alternar_con_el_panel_tapado_por_otra_ventana_lo_trae_al_frente_en_vez_de_ocultarlo(barra):
+    p, llamadas, ventana = barra
+    p.mostrar()
+    ventana["descubierta"] = False  # otra ventana lo tapa
+    llamadas.clear()
+    p.alternar()
+    assert p.visible and llamadas[-1] == "frente"
+
+
+def test_alternar_con_el_panel_minimizado_lo_restaura(barra):
+    p, llamadas, ventana = barra
+    p.mostrar()
+    ventana["minimizada"] = True
+    llamadas.clear()
+    p.alternar()
+    assert p.visible and "restaurar" in llamadas
+
+
+def test_minimizado_el_panel_no_se_recoloca_al_cambiar_de_tamano(barra, monkeypatch):
+    from types import SimpleNamespace
+
+    p, _, ventana = barra
+    p.mostrar()
+    ventana["minimizada"] = True  # Windows lo lleva a (-32000, -32000): no hay que «corregirlo»
+    monkeypatch.setattr(panel.sistema, "limitar_al_area", lambda *a: (_ for _ in ()).throw(AssertionError("no debe recolocarlo")))
+    p._al_cambiar_tamano(SimpleNamespace(widget=p.raiz))
+
+
+def test_el_panel_lleva_el_icono_de_la_app(montaje):
+    p, *_ = montaje
+    assert len(p._iconos) >= 1  # para la barra de tareas y Alt+Tab

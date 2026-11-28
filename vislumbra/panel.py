@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import time
 import tkinter as tk
+from pathlib import Path
 from collections.abc import Callable, Sequence
 from tkinter import font as tkfont
 from typing import Protocol
@@ -21,11 +22,12 @@ from .perfiles import ErrorPerfil
 from .widgets import (  # noqa: F401  (AVISO, PELIGRO y TEXTO_SUAVE los importa app.py)
     ACENTO, AVISO, AVISO_MARGEN, BORDE_BOTON, BORDE_VENTANA, BOTON, CABECERA, CAMPO, CANAL, DEGRADADO_TEMPERATURA,
     FONDO_VENTANA, FUERTE_BORDE, FUERTE_FONDO, LINEA, MARCA_NEUTRO, OLIVA, PELIGRO, PESTANA, PESTANA_ACTIVA, PISTA, TEXTO,
-    TEXTO_SUAVE, VERDE, Boton, BotonEngranaje, Casilla, Tarjeta, TextoMixto, degradado, dibujar_logo, fijar_escala, fuente,
+    TEXTO_SUAVE, VERDE, Boton, BotonEngranaje, BotonMinimizar, Casilla, Tarjeta, TextoMixto, degradado, dibujar_logo, fijar_escala, fuente,
     nueva_posicion, px, recortar, rect_redondeado,
 )
 
 IDENTIDAD = color.rampa_identidad()
+ICONOS = Path(__file__).resolve().parents[1] / "assets" / "iconos"  # los mismos que la bandeja (en el .exe, bajo _internal)
 LIMITE_WINDOWS = 50.0  # % de desviación de la identidad que Windows tolera (deducido en el test de la fase 1)
 SHIFT = 0x0001
 
@@ -375,11 +377,14 @@ class Panel:
         r.title("Vislumbra")
         r.configure(bg=BORDE_VENTANA)
         r.resizable(False, False)
-        r.overrideredirect(True)  # sin barra de Windows: tampoco hay botón en la barra de tareas
-        try:
-            r.attributes("-topmost", True)
-        except tk.TclError:
-            pass
+        r.overrideredirect(True)  # sin barra de título de Windows (la cabecera es propia); el botón de la barra de tareas se pide en mostrar()
+        # Ya no es «siempre encima»: si usas otra aplicación, el panel pasa a segundo plano como cualquier ventana.
+        self._iconos = self._cargar_iconos()
+        if self._iconos:  # icono de la barra de tareas y de Alt+Tab
+            try:
+                r.iconphoto(True, *self._iconos)
+            except tk.TclError:
+                pass
         r.protocol("WM_DELETE_WINDOW", self.ctl.ocultar_panel)
         r.bind("<space>", self._tecla_espacio)
         r.bind("<Configure>", self._al_cambiar_tamano)
@@ -536,6 +541,8 @@ class Panel:
         titulo = tk.Label(cab, text="Vislumbra", bg=CABECERA, fg=TEXTO, font=fuente(13, True))
         titulo.pack(side="left")
         Boton(cab, "✕", lambda: self.ctl.ocultar_panel(), estilo="limpio", ancho=32, relleno=0, tam=17).pack(side="right", padx=(0, px(6)))
+        self.btn_minimizar = BotonMinimizar(cab, self.minimizar)  # a la izquierda de la ✕
+        self.btn_minimizar.pack(side="right")
         for w in (cab, logo, titulo):  # se arrastra la ventana desde la cabecera
             w.bind("<ButtonPress-1>", self._arrastre_inicio)
             w.bind("<B1-Motion>", self._arrastre_mover)
@@ -557,8 +564,8 @@ class Panel:
 
     def _al_cambiar_tamano(self, e) -> None:
         """Si la ventana crece (perfil fijo, avisos, ajuste fuerte) y se sale de la pantalla, se recoloca."""
-        if e.widget is not self.raiz or not self._colocada or not self.visible:
-            return
+        if e.widget is not self.raiz or not self._colocada or not self.visible or sistema.esta_minimizada(self.raiz):
+            return  # minimizada, Windows la lleva a (-32000, -32000): no hay que «corregir» su posición
         r = self.raiz
         x, y = sistema.limitar_al_area(r.winfo_x(), r.winfo_y(), r.winfo_width(), r.winfo_height(), sistema.area_de_trabajo())
         if (x, y) != (r.winfo_x(), r.winfo_y()):
@@ -1025,24 +1032,60 @@ class Panel:
             self.raiz.after(250, self._tick)
 
     # -- ventana ------------------------------------------------------------------------------------------------------------------------
+    def _cargar_iconos(self) -> list[tk.PhotoImage]:
+        iconos = []
+        for lado in (16, 24, 32, 48, 64):
+            ruta = ICONOS / f"glifo-{lado}.png"
+            if ruta.is_file():
+                try:
+                    iconos.append(tk.PhotoImage(master=self.raiz, file=str(ruta)))
+                except tk.TclError:
+                    pass
+        return iconos  # se guardan en el panel: si Python los recoge, Tk los pierde
+
     def mostrar(self) -> None:
+        """Muestra el panel **delante** (una vez: no queda siempre encima) con su botón en la barra de tareas."""
         r = self.raiz
+        if sistema.esta_minimizada(r):
+            sistema.restaurar(r)
         r.deiconify()
-        r.update_idletasks()
+        r.update_idletasks()  # Tk crea el marco real de la ventana al mostrarla por primera vez
+        if not sistema.en_barra_de_tareas(r):
+            sistema.poner_en_barra_de_tareas(r)
+            r.withdraw()  # ocultar y mostrar de nuevo, para que la barra de tareas recoja el cambio
+            r.deiconify()
+            r.update_idletasks()
         if not self._colocada:
             x, y = sistema.colocar_abajo_derecha(sistema.area_de_trabajo(), r.winfo_reqwidth(), r.winfo_reqheight())
             r.geometry(f"+{x}+{y}")
             sistema.redondear_ventana(r, BORDE_VENTANA)
             self._colocada = True
-        r.lift()
-        r.focus_force()
+        sistema.traer_al_frente(r)
 
     def ocultar(self) -> None:
+        """La ✕: a la bandeja. El botón de la barra de tareas desaparece."""
         self.raiz.withdraw()
+
+    def minimizar(self) -> None:
+        """El botón de minimizar: se queda en la barra de tareas (no va a la bandeja); un clic en su botón la restaura."""
+        sistema.minimizar(self.raiz)
+
+    def alternar(self) -> None:
+        """Clic en el icono de la bandeja o atajo «mostrar u ocultar el panel»: si está oculto, minimizado o **tapado por otra
+        ventana** lo trae al frente; si ya se ve entero, lo manda a la bandeja."""
+        if not self.visible or self.minimizada or not sistema.esta_descubierta(self.raiz):
+            self.mostrar()
+        else:
+            self.ocultar()
 
     @property
     def visible(self) -> bool:
+        """No está oculto en la bandeja (puede estar minimizado en la barra de tareas o tapado por otra ventana)."""
         return self.raiz.state() != "withdrawn"
+
+    @property
+    def minimizada(self) -> bool:
+        return self.visible and sistema.esta_minimizada(self.raiz)
 
     def confirmar_salida(self) -> bool:
         """Si hay cambios sin guardar pregunta (Guardar, Descartar o Cancelar). ``False`` si se cancela."""

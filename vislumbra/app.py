@@ -160,6 +160,7 @@ class App:
         self.estado = Estado(conf, monitores)
         if self._raiz_dada is None:
             sistema.activar_dpi()
+            sistema.id_de_aplicacion()  # la barra de tareas agrupa y muestra el icono de Vislumbra, también con Python
             self.raiz = tk.Tk()
             self.raiz.withdraw()
         else:
@@ -333,7 +334,7 @@ class App:
         e = self.estado
         try:
             if accion == tray.MOSTRAR_OCULTAR:
-                self.panel.ocultar() if self.panel.visible else self.panel.mostrar()
+                self.panel.alternar()  # trae el panel al frente si está oculto, minimizado o tapado; si se ve entero, lo oculta
             elif accion == tray.ALTERNAR_ACTIVO:
                 e.poner_activo(not e.activo_on)
                 self._refrescar_todo()

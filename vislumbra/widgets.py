@@ -287,6 +287,17 @@ class BotonEngranaje(Boton):
             self.create_oval(x - r, y - r, x + r, y + r, fill=AVISO, outline=relleno, width=px(1.5))
 
 
+class BotonMinimizar(Boton):
+    """Botón cuadrado de la cabecera con una raya **dibujada** (no un carácter de la fuente: ver ``BotonEngranaje``)."""
+
+    def __init__(self, master, comando: Callable[[], None] | None = None, lado: int = 32):
+        super().__init__(master, "", comando, estilo="limpio", ancho=lado, relleno=0)
+
+    def _contenido(self, w: float, h: float, color_texto: str, relleno: str) -> None:
+        y = h / 2 + px(4)
+        self.create_line(w / 2 - px(6), y, w / 2 + px(6), y, fill=color_texto, width=px(1.6), capstyle="round")
+
+
 # --- Barra lateral de secciones ---------------------------------------------------------------------------
 class ItemLateral(tk.Canvas):
     """Entrada de una barra lateral (Ajustes): texto a la izquierda; la elegida lleva fondo y una raya de acento."""

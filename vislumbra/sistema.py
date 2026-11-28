@@ -158,7 +158,11 @@ _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 _user32.ShowWindow.restype = wintypes.BOOL
 _user32.IsIconic.argtypes = [wintypes.HWND]
 _user32.IsIconic.restype = wintypes.BOOL
-_user32.GetForegroundWindow.restype = wintypes.HWND
+_GA_ROOT = 2
+_user32.WindowFromPoint.argtypes = [wintypes.POINT]
+_user32.WindowFromPoint.restype = wintypes.HWND
+_user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+_user32.GetAncestor.restype = wintypes.HWND
 _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 _user32.SetForegroundWindow.restype = wintypes.BOOL
 
@@ -174,8 +178,10 @@ def _manejador(ventana) -> int | None:
 def poner_en_barra_de_tareas(ventana) -> bool:
     """Hace que una ventana de Tk **sin borde** tenga botón en la barra de tareas (y salga con Alt+Tab).
 
-    Tk la marca como «ventana de herramientas» (sin botón); aquí se cambia a «ventana de aplicación». Hay que hacerlo con la
-    ventana **oculta** (antes de ``deiconify``) para que la barra de tareas lo recoja. Solo cambia el aspecto de la ventana.
+    Tk la marca como «ventana de herramientas» (sin botón); aquí se cambia a «ventana de aplicación». Tk crea el marco real de
+    la ventana al mostrarla por primera vez y se lleva el estilo, así que hay que hacerlo **después** de ese primer
+    ``deiconify`` y ocultar y volver a mostrar la ventana para que la barra de tareas lo recoja (``Panel.mostrar`` lo hace).
+    Solo cambia el aspecto de la ventana.
     """
     h = _manejador(ventana)
     if h is None:
@@ -183,6 +189,12 @@ def poner_en_barra_de_tareas(ventana) -> bool:
     estilo = _user32.GetWindowLongW(h, _GWL_EXSTYLE)
     _user32.SetWindowLongW(h, _GWL_EXSTYLE, (estilo & ~_WS_EX_TOOLWINDOW) | _WS_EX_APPWINDOW)
     return True
+
+
+def en_barra_de_tareas(ventana) -> bool:
+    """¿Tiene ya el estilo de ventana de aplicación (botón en la barra de tareas)?"""
+    h = _manejador(ventana)
+    return h is not None and bool(_user32.GetWindowLongW(h, _GWL_EXSTYLE) & _WS_EX_APPWINDOW)
 
 
 def minimizar(ventana) -> bool:
@@ -208,10 +220,26 @@ def esta_minimizada(ventana) -> bool:
     return h is not None and bool(_user32.IsIconic(h))
 
 
-def es_primer_plano(ventana) -> bool:
-    """¿Es la ventana con la que se está trabajando ahora?"""
+def esta_descubierta(ventana) -> bool:
+    """¿Se ve la ventana **sin que otra la tape**? Se mira qué ventana hay en dos puntos del panel (la cabecera y el centro).
+
+    Se usa esto y no «¿es la ventana en primer plano?» porque, al pulsar el icono de la bandeja, el primer plano pasa a ser la
+    propia barra de tareas: el panel nunca sería «el primero» justo cuando se quiere saber si ocultarlo o traerlo.
+    """
     h = _manejador(ventana)
-    return h is not None and (_user32.GetForegroundWindow() or 0) == h
+    if h is None:
+        return False
+    try:
+        if ventana.state() == "withdrawn" or _user32.IsIconic(h):
+            return False
+        x, y, ancho, alto = ventana.winfo_rootx(), ventana.winfo_rooty(), ventana.winfo_width(), ventana.winfo_height()
+        for px_, py_ in ((x + ancho // 2, y + 20), (x + ancho // 2, y + alto // 2)):
+            encima = _user32.WindowFromPoint(wintypes.POINT(px_, py_))
+            if not encima or (_user32.GetAncestor(encima, _GA_ROOT) or 0) != h:
+                return False
+        return True
+    except Exception:  # noqa: BLE001 - ante la duda, se considera tapada y se trae al frente
+        return False
 
 
 def traer_al_frente(ventana) -> bool:

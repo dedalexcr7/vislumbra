@@ -47,8 +47,8 @@ class Dialogo(tk.Toplevel):
         self._arrastre: tuple[int, int, int, int] | None = None
         self.overrideredirect(True)
         self.configure(bg=BORDE_VENTANA)
-        try:
-            self.attributes("-topmost", True)
+        try:  # sobre el panel, pero no sobre todas las aplicaciones (el panel ya no es «siempre encima»)
+            self.transient(raiz)
         except tk.TclError:
             pass
         marco = tk.Frame(self, bg=FONDO_VENTANA)

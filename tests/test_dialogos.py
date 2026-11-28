@@ -924,3 +924,10 @@ def test_la_ventana_no_cambia_de_tamano_al_actualizar(ajustes):
     assert b.esperar(lambda: b.d.btn_actualizar.cget("text") == "Actualizar ahora")
     b.d.update_idletasks()
     assert (b.d.winfo_reqwidth(), b.d.winfo_reqheight()) == medida_b
+
+
+def test_los_dialogos_ya_no_son_siempre_encima_sino_hijos_del_panel(raiz):
+    d = con_texto(raiz)
+    assert not d.attributes("-topmost")
+    assert str(d.wm_transient()) == str(raiz)  # se quedan sobre el panel, no sobre todas las aplicaciones
+    d.destroy()
