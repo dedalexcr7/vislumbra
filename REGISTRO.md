@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · publicación (1.2.3)
+- **Hecho:** release **v1.2.3** con `Vislumbra-1.2.3-windows-x64.zip` (29.9 MB; SHA-256 `f316ad07…497f`, completo en las notas): el panel aparece ya pintado al volver a mostrarlo desde la bandeja. README al día.
+- **Para qué:** el autor, con la 1.2.2 instalada, quiere ver el aviso de versión nueva al abrir (casilla «Buscar al abrir la app») y probar «Actualizar ahora» de punta a punta.
+- **Verificado por ejecución:** `pytest -q` 1156 en verde y 6 saltadas; compilación y `probar_exe.py` en verde; `--version` 1.2.3; zip extraído en carpeta con tildes y aceptado por el verificador de `paquete.py`; historial y zip revisados; descarga anónima con la misma huella; desde una 1.2.0, 1.2.1 y 1.2.2 la comprobación real da «nueva 1.2.3» con paquete.
+- **Siguiente:** el autor abre su 1.2.2 y cuenta qué ve a los 3 s («Buscando actualizaciones…», punto naranja, mensaje) y luego prueba «Actualizar ahora».
+
 ## 2026-11-28 · creación (el panel aparece ya pintado al volver a mostrarlo)
 - **Aviso del autor:** «al volverla a poner en primer plano como que se renderiza todo desde 0 viendo botones antes que la interfaz».
 - **Medido (fotogramas de un panel real de prueba justo tras `mostrar()`, comparados con el resultado final):** al volver a mostrarlo **desde la bandeja**, el primer fotograma tenía un **3,5 %** de píxeles distintos y, mirándolo, la zona de las **pestañas de monitor aún no estaba pintada y dejaba ver lo que había detrás de la ventana**. Es decir, Tk mostraba la ventana antes de terminar de dibujar su contenido. Desde minimizado la diferencia era ~1 % (la animación de Windows).
