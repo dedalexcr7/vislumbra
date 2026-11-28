@@ -22,7 +22,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
-from . import arranque, atajos, display, perfiles, procesos, programas, sistema, teclado, tray
+from . import arranque, atajos, display, energia, perfiles, procesos, programas, sistema, teclado, tray
 from .aplicador import Aplicador, Aviso
 from .estado import Estado
 from .panel import AVISO, PELIGRO, TEXTO_SUAVE, Panel
@@ -32,6 +32,8 @@ PETICION_SIGUIENTE = "siguiente"
 PETICION_PERFIL = "perfil:"
 INTERVALO_COLA_MS = 50
 ESPERA_RESET_MS = 600  # lo que espera ``--reset`` a que la app suelte la pantalla antes de aplicar la identidad
+REINTENTO_RECREAR_MS = 3000  # si al recuperar las pantallas (tras suspender, etc.) algo falla, se vuelve a intentar cada tanto
+ESPERA_COMPROBACION_MS = 2000  # tras un aviso de energía se espera a que Windows termine de despertar las pantallas
 
 
 def ruta_peticion() -> Path:
@@ -58,6 +60,9 @@ class App:
         leer_ventanas: Callable[[frozenset[str]], dict[str, str]] = procesos.monitores_de_ventanas,
         intervalo_procesos: float = 1.0,
         crear_gestor: Callable[[Callable], teclado.GestorAtajos] = teclado.GestorAtajos,
+        crear_energia: Callable[[Callable[[str], None]], energia.VigilanteEnergia] = energia.VigilanteEnergia,
+        reintento_ms: int = REINTENTO_RECREAR_MS,
+        espera_comprobacion_ms: int = ESPERA_COMPROBACION_MS,
     ):
         self._raiz_dada = raiz
         self.ruta_config = ruta_config
@@ -73,6 +78,11 @@ class App:
         self._leer_procesos, self._intervalo_procesos = leer_procesos, intervalo_procesos
         self._leer_ventanas = leer_ventanas
         self._crear_gestor = crear_gestor
+        self._crear_energia = crear_energia
+        self._reintento_ms, self._espera_comprobacion_ms = reintento_ms, espera_comprobacion_ms
+        self._energia = None  # avisos de suspensión, sesión y pantallas (hilo propio)
+        self._reintento = None  # temporizador de Tk: nuevo intento de recuperar las pantallas
+        self._comprobacion = None  # temporizador de Tk: comprobación tras un aviso de energía
         self._gestor = None  # atajos globales (hilo propio, RegisterHotKey)
         self._mapa_registrado: dict | None = None
         self.resultados_atajos: dict = {}
@@ -157,6 +167,7 @@ class App:
                                "desactívalo y vuelve a activarlo desde el menú de la bandeja.", AVISO, 30)
         self._actualizar_info()
         self._iniciar_atajos()
+        self._iniciar_energia()
         self.rampas_cambiaron()  # aplica lo guardado: el perfil activo y los fijos
         if not self._oculto:
             self.panel.mostrar()
@@ -273,6 +284,8 @@ class App:
             self._atender_atajo(tarea[1])
         elif tipo == "emergencia":
             self._atender_emergencia()
+        elif tipo == "energia":
+            self._atender_energia(tarea[1])
         elif tipo == "procesos":
             self._procesos_cambiaron(tarea[1], tarea[2] if len(tarea) > 2 else None)
 
@@ -374,26 +387,139 @@ class App:
             self.bandeja.avisar("Conflicto con otra herramienta de color", a.mensaje)
 
     def _recrear_sesion(self) -> None:
-        """Cambió la lista de monitores: se restaura lo que se pueda y se vuelve a empezar con la lista nueva."""
+        """Cambió la lista de monitores (o hay que recuperarse de una suspensión): se restaura lo que se pueda y se
+        vuelve a empezar con la lista nueva. Si Windows aún no tiene las pantallas listas, la app queda en pausa y
+        **lo reintenta sola** cada pocos segundos (I-14: antes se quedaba parada para siempre)."""
         if self._cerrando:
             return
-        self.aplicador.parar()
+        self._cancelar_reintento()
+        self._registrar("Recreando la sesión de pantalla.")
+        if self.aplicador is not None:
+            self.aplicador.parar()
         try:
             self.sesion.cerrar()
         except display.ErrorPantalla as e:
             self.panel.mensaje(str(e), PELIGRO)
-        monitores = self._listar()
-        if not monitores:
-            self.panel.mensaje("No se encuentra ningún monitor activo. Vislumbra está en pausa.", PELIGRO, 30)
+        try:
+            monitores = self._listar()
+            if not monitores:
+                raise display.MonitorNoEncontrado("no se encuentra ningún monitor activo.")
+            nueva = self._crear_sesion(monitores)
+            try:
+                nueva.iniciar()
+            except BaseException:
+                try:
+                    nueva.cerrar()
+                except Exception:  # noqa: BLE001 - lo importante es el error original
+                    pass
+                raise
+        except (display.ErrorPantalla, OSError) as e:
+            if isinstance(e, display.MonitorNoEncontrado):
+                texto = "No se encuentra ningún monitor activo. Vislumbra está en pausa; se reintentará solo."
+            else:
+                texto = f"No se pudo recuperar la pantalla ({e}). Vislumbra está en pausa; se reintentará solo."
+            self._registrar(texto)
+            self.panel.mensaje(texto, PELIGRO, 30)
+            self._programar_reintento()
             return
-        self.sesion = self._crear_sesion(monitores)
-        self.sesion.iniciar()
+        self.sesion = nueva
         self.estado.actualizar_monitores(monitores)
         self._crear_aplicador()
         self._refrescar_todo()
+        self._registrar(f"Sesión recreada con {len(monitores)} monitor(es).")
         self.panel.mensaje("Cambió la lista de monitores: se han vuelto a aplicar los perfiles.", AVISO, 15)
         if self.bandeja is not None:
             self.bandeja.avisar("Cambió la lista de monitores", "Vislumbra ha vuelto a aplicar los perfiles guardados.")
+
+    def _programar_reintento(self) -> None:
+        self._reintento = self.raiz.after(self._reintento_ms, self._reintentar)
+
+    def _reintentar(self) -> None:
+        self._reintento = None
+        self._recrear_sesion()
+
+    def _cancelar_reintento(self) -> None:
+        if self._reintento is not None:
+            try:
+                self.raiz.after_cancel(self._reintento)
+            except tk.TclError:
+                pass
+            self._reintento = None
+
+    # -- avisos del sistema: suspensión, sesión y pantallas (I-14) ----------------------------------------------------------
+    def _iniciar_energia(self) -> None:
+        try:
+            self._energia = self._crear_energia(self._al_evento_energia)
+            ok = self._energia.iniciar()
+        except Exception as e:  # noqa: BLE001 - es una ayuda: sin ella la app sigue funcionando
+            self._energia = None
+            self._registrar(f"No se pudieron escuchar los avisos de suspensión y sesión: {e}")
+            return
+        if not ok:
+            self._registrar(f"No se pudieron escuchar los avisos de suspensión y sesión: {getattr(self._energia, 'error', '')}")
+            try:
+                self._energia.parar()
+            except Exception:  # noqa: BLE001
+                pass
+            self._energia = None
+            return
+        self._registrar(f"Escuchando avisos del sistema {getattr(self._energia, 'registro', {})}.")
+
+    def _al_evento_energia(self, nombre: str) -> None:
+        self.cola.put(("energia", nombre))  # hilo de la ventana de energía: solo encola
+
+    def _atender_energia(self, nombre: str) -> None:
+        """Hilo principal. Se deja constancia en el registro; tras volver de suspender, desbloquear la sesión o cambiar
+        las pantallas se espera un poco (varios avisos seguidos cuentan como uno) y se comprueba que todo siga vivo."""
+        self._registrar(f"Aviso del sistema: {nombre}. {self._estado_vivo()}")
+        if nombre in (energia.REANUDAR, energia.SESION_DESBLOQUEADA, energia.PANTALLAS) and not self._cerrando:
+            if self._comprobacion is not None:
+                try:
+                    self.raiz.after_cancel(self._comprobacion)
+                except tk.TclError:
+                    pass
+            self._comprobacion = self.raiz.after(self._espera_comprobacion_ms, self._comprobar_tras_evento)
+
+    def _comprobar_tras_evento(self) -> None:
+        self._comprobacion = None
+        if self._cerrando:
+            return
+        self._registrar(f"Comprobación tras el aviso. {self._estado_vivo()}")
+        ap = self.aplicador
+        recrear = ap is None or not ap.vivo or ap.monitores_cambiaron or self._reintento is not None
+        if not recrear:
+            try:
+                recrear = Aplicador._firma(self._listar()) != Aplicador._firma(self.sesion.monitores)
+            except (display.ErrorPantalla, OSError) as e:
+                self._registrar(f"No se pudo listar las pantallas ahora ({e}); sigue la vigilancia normal.")
+        if recrear:
+            self._recrear_sesion()
+        g = self._gestor
+        if g is not None and not getattr(g, "vivo", True):
+            self._registrar("El hilo de atajos había muerto: se crea otro.")
+            try:
+                g.parar()
+            except Exception:  # noqa: BLE001
+                pass
+            self._gestor, self._mapa_registrado = None, None
+            self._iniciar_atajos()
+        else:
+            self._registrar_atajos(forzar=True)  # por si Windows soltó alguna combinación
+
+    def _estado_vivo(self) -> str:
+        ap, g = self.aplicador, self._gestor
+        partes = [
+            f"aplicador {'vivo' if ap is not None and ap.vivo else 'parado'}",
+            "lista de monitores cambiada" if ap is not None and ap.monitores_cambiaron else "monitores sin cambios",
+            "atajos " + ("sin hilo" if g is None else "vivos" if getattr(g, "vivo", True) else "muertos"),
+            f"reintento {'pendiente' if self._reintento is not None else 'ninguno'}",
+        ]
+        return "Estado: " + ", ".join(partes) + "."
+
+    @staticmethod
+    def _registrar(texto: str) -> None:
+        """Una línea con la hora en la salida de errores; sin consola va a ``vislumbra.log`` (ver ``bitacora.py``)."""
+        print(f"[{time.strftime('%H:%M:%S')}] {texto}", file=sys.stderr)
 
     # -- cierre -------------------------------------------------------------------------------------------------------------------------------
     # -- atajos de teclado globales ---------------------------------------------------------------------------------------------
@@ -556,6 +682,14 @@ class App:
                 accion()
             except Exception as e:  # noqa: BLE001 - al cerrar no debe quedar nada a medias
                 print(f"Aviso: no se pudo {que}: {e}", file=sys.stderr)
+
+        paso("cancelar el reintento", self._cancelar_reintento)
+        if self._comprobacion is not None:
+            paso("cancelar la comprobación", lambda: self.raiz.after_cancel(self._comprobacion))
+            self._comprobacion = None
+        if self._energia is not None:
+            paso("parar los avisos de energía", self._energia.parar)
+            self._energia = None
 
         if self._gestor is not None:
             paso("parar los atajos", self._gestor.parar)

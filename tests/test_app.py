@@ -83,6 +83,8 @@ class ArranqueFalso:
 class GestorFalso:
     """Atajos globales simulados: nunca registran combinaciones de verdad."""
 
+    vivo = True
+
     def __init__(self, al_atajo):
         self.al_atajo = al_atajo
         self.mapa: dict = {}
@@ -116,6 +118,31 @@ class GestorFalso:
         self.al_atajo(clave)
 
 
+class EnergiaFalsa:
+    """Avisos de suspensión, sesión y pantallas simulados: ninguna ventana de Windows de verdad."""
+
+    def __init__(self, al_evento):
+        self.al_evento = al_evento
+        self.iniciada = False
+        self.parada = False
+        self.registro = {"suspension": True, "sesion": True}
+
+    def iniciar(self, espera=3.0):
+        self.iniciada = True
+        return True
+
+    def parar(self, espera=2.0):
+        self.parada = True
+
+    @property
+    def vivo(self):
+        return self.iniciada and not self.parada
+
+    def disparar(self, nombre):
+        """Lo que haría Windows (desde el hilo de esa ventana)."""
+        self.al_evento(nombre)
+
+
 class Entorno:
     """Todo lo que hace falta para probar una ``App``."""
 
@@ -133,9 +160,33 @@ class Entorno:
         self.gestores: list[GestorFalso] = []
         self.procesos: frozenset[str] = frozenset()
         self.ventanas: dict[str, str] = {}
+        self.listar_falla = False  # simula Windows sin poder enumerar pantallas (al reanudar)
+        self.inicio_falla = 0  # cuántas sesiones nuevas fallan al iniciar
+        self.energias: list[EnergiaFalsa] = []
+
+    def listar(self):
+        if self.listar_falla:
+            raise display.ErrorPantalla("Windows aún no enumera las pantallas.")
+        return list(self.ms)
+
+    def crear_energia(self, al_evento):
+        e = EnergiaFalsa(al_evento)
+        self.energias.append(e)
+        return e
+
+    @property
+    def energia(self):
+        return self.energias[-1]
 
     def crear_sesion(self, ms):
         s = SesionFalsa(ms)
+        if self.inicio_falla > 0:
+            self.inicio_falla -= 1
+
+            def falla():
+                raise display.ErrorPantalla("no se pudo leer la rampa original")
+
+            s.iniciar = falla
         self.sesiones.append(s)
         return s
 
@@ -158,10 +209,11 @@ class Entorno:
     def nueva(self, ventana=None, oculto=False):
         a = App(
             raiz=ventana or self.ventana, ruta_config=self.ruta_config, ruta_peticion_=self.ruta_peticion,
-            listar=lambda: list(self.ms), leer=self.leer, crear_sesion=self.crear_sesion,
+            listar=self.listar, leer=self.leer, crear_sesion=self.crear_sesion,
             prefijo_sistema=self.prefijo, con_bandeja=False, intervalo_vigilancia=0.05,
             oculto=oculto, arranque=self.arranque, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
+            crear_energia=self.crear_energia, reintento_ms=20, espera_comprobacion_ms=20,
         )
         self.apps.append(a)
         return a
@@ -200,6 +252,7 @@ def procesar(app, hasta=lambda: True, segundos=3.0):
     limite = time.monotonic() + segundos
     while time.monotonic() < limite:
         app._procesar_cola()
+        app.raiz.update()  # también atiende los temporizadores de Tk (reintentos y comprobaciones)
         if hasta():
             return True
         time.sleep(0.01)
@@ -408,6 +461,133 @@ def test_si_se_quedan_sin_monitores_la_app_se_pone_en_pausa(entorno):
     a.iniciar()
     entorno.ms = []
     assert procesar(a, lambda: "en pausa" in a.panel.lbl_aviso.cget("text"))
+
+
+# --- I-14: la app se recupera tras suspender, bloquear la sesión o cambiar las pantallas ------------------------------------
+def test_sin_monitores_reintenta_solo_y_vuelve_a_aplicar_cuando_aparecen(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.ms = []
+    assert procesar(a, lambda: "en pausa" in a.panel.lbl_aviso.cget("text"))
+    assert not a.aplicador.vivo  # el aplicador se detiene al cambiar la lista y no se reinicia hasta que haya monitores
+    entorno.ms = monitores(3)  # Windows termina de enumerar las pantallas tras reanudar
+    assert procesar(a, lambda: a.aplicador.vivo and len(entorno.sesiones) == 2)
+    assert esperar(lambda: entorno.sesion.pantalla[1] == RAMPA_OSCURO)
+    assert [m.numero for m in a.estado.monitores] == [1, 2, 3]
+
+
+def test_si_no_se_pueden_enumerar_las_pantallas_se_sigue_reintentando(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.listar_falla = True
+    a._atender_aviso(app_mod.Aviso("monitores", "Cambió la lista de monitores."))
+    texto = a.panel.lbl_aviso.cget("text")
+    assert "No se pudo" in texto and "reintent" in texto
+    assert not a.aplicador.vivo
+    entorno.listar_falla = False
+    assert procesar(a, lambda: a.aplicador.vivo and len(entorno.sesiones) >= 2)
+    assert esperar(lambda: entorno.sesion.pantalla[1] == RAMPA_OSCURO)
+
+
+def test_si_la_sesion_nueva_no_arranca_se_reintenta_y_no_se_deja_nada_a_medias(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.inicio_falla = 2  # dos intentos fallan al leer la rampa original; el tercero va bien
+    a._atender_aviso(app_mod.Aviso("monitores", "Cambió la lista de monitores."))
+    assert procesar(a, lambda: a.aplicador.vivo and len(entorno.sesiones) == 4)
+    assert entorno.sesiones[1].cerrada >= 1 and entorno.sesiones[2].cerrada >= 1  # las fallidas se cierran
+    assert entorno.sesion.iniciada and esperar(lambda: entorno.sesion.pantalla[1] == RAMPA_OSCURO)
+
+
+def test_cerrar_la_app_cancela_el_reintento_pendiente(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.ms = []
+    assert procesar(a, lambda: "en pausa" in a.panel.lbl_aviso.cget("text"))
+    a._parar_todo()
+    assert a._reintento is None
+    antes = len(entorno.sesiones)
+    time.sleep(0.1)
+    entorno.ms = monitores(3)
+    time.sleep(0.1)
+    assert len(entorno.sesiones) == antes  # nada se recrea tras cerrar
+
+
+def test_la_app_escucha_los_avisos_de_energia_y_los_para_al_cerrar(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    assert entorno.energia.iniciada and entorno.energia.vivo
+    a._parar_todo()
+    assert entorno.energia.parada
+
+
+def test_al_reanudar_se_vuelven_a_registrar_los_atajos_y_se_comprueba_el_aplicador(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    registros = entorno.gestor.aplicaciones
+    entorno.energia.disparar("reanudar")
+    assert procesar(a, lambda: entorno.gestor.aplicaciones > registros)
+
+
+def test_al_reanudar_con_el_aplicador_parado_se_recrea_la_sesion(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    a.aplicador.parar()  # lo que dejaría un fallo al reanudar
+    assert not a.aplicador.vivo
+    entorno.energia.disparar("reanudar")
+    assert procesar(a, lambda: a.aplicador.vivo and len(entorno.sesiones) == 2)
+    assert esperar(lambda: entorno.sesion.pantalla[1] == RAMPA_OSCURO)
+
+
+def test_al_reanudar_con_el_hilo_de_atajos_muerto_se_crea_otro(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.gestor.vivo = False
+    entorno.energia.disparar("sesion_desbloqueada")
+    assert procesar(a, lambda: len(entorno.gestores) == 2)
+    assert entorno.gestor.iniciado and entorno.gestor.aplicaciones >= 1
+
+
+def test_varios_avisos_seguidos_se_resumen_en_una_sola_comprobacion(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    llamadas = []
+    original = a._comprobar_tras_evento
+    a._comprobar_tras_evento = lambda: (llamadas.append(1), original())
+    for nombre in ("reanudar", "reanudar", "pantallas", "sesion_desbloqueada"):
+        entorno.energia.disparar(nombre)
+    procesar(a, lambda: bool(llamadas), 2.0)
+    time.sleep(0.15)
+    a._procesar_cola()
+    assert len(llamadas) == 1
+
+
+def test_suspender_o_bloquear_no_provocan_cambios(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    sesiones, registros = len(entorno.sesiones), entorno.gestor.aplicaciones
+    entorno.energia.disparar("suspender")
+    entorno.energia.disparar("sesion_bloqueada")
+    procesar(a, lambda: False, 0.3)
+    assert len(entorno.sesiones) == sesiones and entorno.gestor.aplicaciones == registros and a.aplicador.vivo
+
+
+def test_sin_avisos_de_energia_la_app_funciona_igual(entorno):
+    class Sin:
+        registro: dict = {}
+
+        def __init__(self, al_evento):
+            pass
+
+        def iniciar(self, espera=3.0):
+            return False
+
+        def parar(self, espera=2.0):
+            pass
+
+    entorno.crear_energia = Sin
+    a = entorno.nueva()
+    assert a.iniciar() is True and a.aplicador.vivo
 
 
 # --- Persistencia y cierre ---------------------------------------------------------------------------------------------------------
@@ -1076,3 +1256,22 @@ def test_la_info_de_la_bandeja_lleva_las_combinaciones_y_se_actualiza_al_cambiar
     a.estado.asignar_atajo(("accion", "siguiente"), atajos.parsear("Ctrl+Alt+Shift+F9"))
     a.persistir()
     assert a._info.atajos[("accion", "siguiente")] == "Ctrl+Alt+Mayús+F9"
+
+
+def test_con_la_ventana_de_energia_de_verdad_un_aviso_de_reanudar_recupera_la_app(entorno):
+    from vislumbra import energia as en
+
+    def real(al_evento):
+        v = en.VigilanteEnergia(al_evento)
+        entorno.energias.append(v)
+        return v
+
+    entorno.crear_energia = real
+    a = entorno.nueva()
+    a.iniciar()
+    assert entorno.energia.vivo
+    a.aplicador.parar()  # lo que dejaría un fallo al reanudar
+    assert entorno.energia.enviar_de_prueba(en.WM_POWERBROADCAST, en.PBT_APMRESUMEAUTOMATIC)
+    assert procesar(a, lambda: a.aplicador.vivo and len(entorno.sesiones) == 2)
+    a._parar_todo()
+    assert not entorno.energia.vivo
