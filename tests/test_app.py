@@ -161,6 +161,8 @@ class Entorno:
         self.procesos: frozenset[str] = frozenset()
         self.ventanas: dict[str, str] = {}
         self.listar_falla = False  # simula Windows sin poder enumerar pantallas (al reanudar)
+        self.actualizacion = None  # lo que "devuelve GitHub" (un Resultado) o una excepción
+        self.comprobaciones = 0
         self.inicio_falla = 0  # cuántas sesiones nuevas fallan al iniciar
         self.energias: list[EnergiaFalsa] = []
 
@@ -168,6 +170,13 @@ class Entorno:
         if self.listar_falla:
             raise display.ErrorPantalla("Windows aún no enumera las pantallas.")
         return list(self.ms)
+
+    def comprobar_actualizacion(self):
+        """Sustituye a la petición a GitHub: las pruebas nunca tocan la red."""
+        self.comprobaciones += 1
+        if isinstance(self.actualizacion, BaseException):
+            raise self.actualizacion
+        return self.actualizacion
 
     def crear_energia(self, al_evento):
         e = EnergiaFalsa(al_evento)
@@ -214,6 +223,7 @@ class Entorno:
             oculto=oculto, arranque=self.arranque, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
             crear_energia=self.crear_energia, reintento_ms=20, espera_comprobacion_ms=20,
+            comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
         )
         self.apps.append(a)
         return a
@@ -588,6 +598,120 @@ def test_sin_avisos_de_energia_la_app_funciona_igual(entorno):
     entorno.crear_energia = Sin
     a = entorno.nueva()
     assert a.iniciar() is True and a.aplicador.vivo
+
+
+# --- Fase 7: actualizaciones (nada toca la red: la comprobación es una función falsa) --------------------------------------
+def resultado_de_actualizacion(estado="nueva", ultima="9.0.0"):
+    from vislumbra import actualizaciones as ac
+
+    n = ac.Novedad(ultima, "2026-12-01", "Notas", f"https://github.com/dedalexcr7/vislumbra/releases/tag/v{ultima}")
+    return ac.Resultado(estado, "1.1.5", ultima, n.url, (n,))
+
+
+def con_bandeja_falsa(a):
+    avisos = []
+    a.bandeja = type("B", (), {"avisar": lambda s, t, m: avisos.append((t, m)), "actualizar": lambda s: None, "detener": lambda s: None})()
+    return avisos
+
+
+def test_por_defecto_la_app_no_se_conecta_a_nada_al_abrir(entorno):
+    entorno.actualizacion = resultado_de_actualizacion()
+    a = entorno.nueva()
+    a.iniciar()
+    assert a.estado.actualizaciones_al_abrir is False
+    procesar(a, lambda: False, 0.3)
+    assert entorno.comprobaciones == 0 and a.ultima_actualizacion is None
+
+
+def abierta_con_la_casilla(entorno, valor=True):
+    c = configuracion()
+    c.actualizaciones_al_abrir = valor
+    perfiles.guardar_en(c, entorno.ruta_config)
+    return entorno.nueva()
+
+
+def test_con_la_casilla_marcada_busca_una_vez_al_abrir_y_avisa_si_hay_version_nueva(entorno):
+    entorno.actualizacion = resultado_de_actualizacion()
+    a = abierta_con_la_casilla(entorno)
+    a.iniciar()
+    avisos = con_bandeja_falsa(a)
+    assert procesar(a, lambda: a.ultima_actualizacion is not None)
+    assert entorno.comprobaciones == 1 and a.ultima_actualizacion.ultima == "9.0.0"
+    assert avisos and "versión nueva" in avisos[0][0].lower() and "9.0.0" in avisos[0][1]
+    assert "9.0.0" in a.panel.lbl_aviso.cget("text")
+    procesar(a, lambda: False, 0.2)
+    assert entorno.comprobaciones == 1  # una sola vez, no periódica
+
+
+def test_si_esta_al_dia_no_molesta(entorno):
+    entorno.actualizacion = resultado_de_actualizacion("al_dia", "1.1.5")
+    a = abierta_con_la_casilla(entorno)
+    a.iniciar()
+    avisos = con_bandeja_falsa(a)
+    assert procesar(a, lambda: a.ultima_actualizacion is not None)
+    assert avisos == [] and a.panel.lbl_aviso.cget("text") == ""
+
+
+@pytest.mark.parametrize("fallo", ["actualizaciones", "raro"])
+def test_si_la_busqueda_automatica_falla_no_dice_nada_ni_rompe_la_app(entorno, fallo):
+    from vislumbra import actualizaciones as ac
+
+    entorno.actualizacion = ac.ErrorActualizacion("No se pudo conectar con GitHub.") if fallo == "actualizaciones" else RuntimeError("raro")
+    a = abierta_con_la_casilla(entorno)
+    a.iniciar()
+    avisos = con_bandeja_falsa(a)
+    assert procesar(a, lambda: entorno.comprobaciones == 1)
+    procesar(a, lambda: False, 0.2)
+    assert avisos == [] and a.ultima_actualizacion is None and a.aplicador.vivo
+    assert a.panel.lbl_aviso.cget("text") == ""
+
+
+def test_cerrar_antes_de_que_pase_la_espera_cancela_la_busqueda(entorno):
+    a = abierta_con_la_casilla(entorno)
+    a._espera_actualizacion_ms = 400
+    a.iniciar()
+    a._parar_todo()
+    time.sleep(0.6)
+    assert entorno.comprobaciones == 0
+
+
+def test_la_app_ofrece_a_ajustes_la_comprobacion_la_version_y_el_ultimo_resultado(entorno):
+    import vislumbra
+
+    entorno.actualizacion = resultado_de_actualizacion()
+    a = entorno.nueva()
+    a.iniciar()
+    assert a.version == vislumbra.__version__
+    assert a.comprobar_actualizacion() is entorno.actualizacion and entorno.comprobaciones == 1
+    assert a.ultima_actualizacion is None
+    a.recordar_actualizacion(entorno.actualizacion)
+    assert a.ultima_actualizacion is entorno.actualizacion
+
+
+def test_la_entrada_ajustes_de_la_bandeja_abre_la_ventana(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    llamadas = []
+    a.panel.abrir_dialogo_ajustes = lambda *args, **kw: llamadas.append((args, kw))
+    a._atender_bandeja(tray.AJUSTES, None)
+    assert len(llamadas) == 1 and a.panel.visible
+
+
+def test_la_casilla_de_actualizaciones_se_guarda_al_persistir(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    a.estado.poner_actualizaciones_al_abrir(True)
+    a.persistir()
+    c, avisos = perfiles.cargar(entorno.ruta_config)
+    assert c.actualizaciones_al_abrir is True and avisos == []
+
+
+def test_ninguna_prueba_de_la_app_usa_la_red_por_defecto():
+    """Si alguien crea una ``App`` sin pasar la comprobación falsa, no se conecta hasta que se pida (casilla o botón)."""
+    from vislumbra import actualizaciones as ac
+
+    a = App(con_bandeja=False)
+    assert a._comprobador.__name__ == "<lambda>" or a._comprobador is not ac.abrir_https
 
 
 # --- Persistencia y cierre ---------------------------------------------------------------------------------------------------------

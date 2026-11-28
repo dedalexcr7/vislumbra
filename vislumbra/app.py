@@ -22,7 +22,7 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
-from . import arranque, atajos, display, energia, perfiles, procesos, programas, sistema, teclado, tray
+from . import __version__, actualizaciones, arranque, atajos, display, energia, perfiles, procesos, programas, sistema, teclado, tray
 from .aplicador import Aplicador, Aviso
 from .estado import Estado
 from .panel import AVISO, PELIGRO, TEXTO_SUAVE, Panel
@@ -34,6 +34,7 @@ INTERVALO_COLA_MS = 50
 ESPERA_RESET_MS = 600  # lo que espera ``--reset`` a que la app suelte la pantalla antes de aplicar la identidad
 REINTENTO_RECREAR_MS = 3000  # si al recuperar las pantallas (tras suspender, etc.) algo falla, se vuelve a intentar cada tanto
 ESPERA_COMPROBACION_MS = 2000  # tras un aviso de energía se espera a que Windows termine de despertar las pantallas
+ESPERA_ACTUALIZACION_MS = 15000  # la búsqueda automática de versión nueva (si la casilla está marcada) espera a que la app esté lista
 
 
 def ruta_peticion() -> Path:
@@ -63,6 +64,8 @@ class App:
         crear_energia: Callable[[Callable[[str], None]], energia.VigilanteEnergia] = energia.VigilanteEnergia,
         reintento_ms: int = REINTENTO_RECREAR_MS,
         espera_comprobacion_ms: int = ESPERA_COMPROBACION_MS,
+        comprobar_actualizacion: Callable[[], actualizaciones.Resultado] | None = None,
+        espera_actualizacion_ms: int = ESPERA_ACTUALIZACION_MS,
     ):
         self._raiz_dada = raiz
         self.ruta_config = ruta_config
@@ -81,6 +84,12 @@ class App:
         self._crear_energia = crear_energia
         self._reintento_ms, self._espera_comprobacion_ms = reintento_ms, espera_comprobacion_ms
         self._energia = None  # avisos de suspensión, sesión y pantallas (hilo propio)
+        # Única conexión de la app (``actualizaciones.py``): solo con el botón de Ajustes o, si la casilla está marcada, una vez al abrir.
+        self._comprobador = comprobar_actualizacion or (lambda: actualizaciones.comprobar(__version__))
+        self._espera_actualizacion_ms = espera_actualizacion_ms
+        self._busqueda_auto = None  # temporizador de Tk de la búsqueda automática
+        self.version = __version__
+        self.ultima_actualizacion: actualizaciones.Resultado | None = None  # último resultado conocido (solo en memoria)
         self._reintento = None  # temporizador de Tk: nuevo intento de recuperar las pantallas
         self._comprobacion = None  # temporizador de Tk: comprobación tras un aviso de energía
         self._gestor = None  # atajos globales (hilo propio, RegisterHotKey)
@@ -168,6 +177,8 @@ class App:
         self._actualizar_info()
         self._iniciar_atajos()
         self._iniciar_energia()
+        if self.estado.actualizaciones_al_abrir:
+            self._busqueda_auto = self.raiz.after(self._espera_actualizacion_ms, self._buscar_actualizacion_auto)
         self.rampas_cambiaron()  # aplica lo guardado: el perfil activo y los fijos
         if not self._oculto:
             self.panel.mostrar()
@@ -286,6 +297,8 @@ class App:
             self._atender_emergencia()
         elif tipo == "energia":
             self._atender_energia(tarea[1])
+        elif tipo == "actualizacion":
+            self._atender_actualizacion(tarea[1])
         elif tipo == "procesos":
             self._procesos_cambiaron(tarea[1], tarea[2] if len(tarea) > 2 else None)
 
@@ -317,6 +330,9 @@ class App:
             elif accion == tray.ATAJOS:
                 self.panel.mostrar()
                 self.panel.abrir_atajos()
+            elif accion == tray.AJUSTES:
+                self.panel.mostrar()
+                self.panel.abrir_ajustes()
             elif accion == tray.PROGRAMAS:
                 self.panel.mostrar()
                 self.panel.abrir_programas()
@@ -445,6 +461,45 @@ class App:
             except tk.TclError:
                 pass
             self._reintento = None
+
+    # -- actualizaciones (fase 7) ----------------------------------------------------------------------------------------------
+    def comprobar_actualizacion(self) -> actualizaciones.Resultado:
+        """Lo que usa la ventana de Ajustes (en su propio hilo): pregunta a GitHub. Lanza ``ErrorActualizacion``."""
+        return self._comprobador()
+
+    def recordar_actualizacion(self, resultado: actualizaciones.Resultado) -> None:
+        self.ultima_actualizacion = resultado
+
+    def _buscar_actualizacion_auto(self) -> None:
+        """Casilla «Buscar al abrir la app»: una sola vez, en un hilo, sin molestar si falla."""
+        self._busqueda_auto = None
+        if self._cerrando:
+            return
+        self._registrar("Buscando actualizaciones (casilla «Buscar al abrir la app» marcada).")
+        threading.Thread(target=self._consultar_actualizacion_auto, name="vislumbra-actualizaciones", daemon=True).start()
+
+    def _consultar_actualizacion_auto(self) -> None:
+        try:
+            resultado = self._comprobador()
+        except actualizaciones.ErrorActualizacion as e:
+            self._registrar(f"Búsqueda automática de actualizaciones sin resultado: {e}")
+            return
+        except Exception as e:  # noqa: BLE001 - no debe molestar ni romper nada
+            self._registrar(f"Búsqueda automática de actualizaciones sin resultado ({type(e).__name__}).")
+            return
+        self.cola.put(("actualizacion", resultado))  # hilo secundario: solo encola
+
+    def _atender_actualizacion(self, r: actualizaciones.Resultado) -> None:
+        if self._cerrando:
+            return
+        self.ultima_actualizacion = r
+        if r.estado != actualizaciones.NUEVA:
+            return
+        texto = f"Hay una versión nueva: {r.ultima} (tienes la {r.instalada}). Ábrela en Ajustes (el engranaje) → Actualizaciones."
+        self._registrar(f"Versión nueva disponible: {r.ultima}.")
+        self.panel.mensaje(texto, AVISO, 30)
+        if self.bandeja is not None:
+            self.bandeja.avisar("Hay una versión nueva de Vislumbra", f"Vislumbra {r.ultima} está disponible (tienes la {r.instalada}).")
 
     # -- avisos del sistema: suspensión, sesión y pantallas (I-14) ----------------------------------------------------------
     def _iniciar_energia(self) -> None:
@@ -684,6 +739,9 @@ class App:
                 print(f"Aviso: no se pudo {que}: {e}", file=sys.stderr)
 
         paso("cancelar el reintento", self._cancelar_reintento)
+        if self._busqueda_auto is not None:
+            paso("cancelar la búsqueda de actualizaciones", lambda: self.raiz.after_cancel(self._busqueda_auto))
+            self._busqueda_auto = None
         if self._comprobacion is not None:
             paso("cancelar la comprobación", lambda: self.raiz.after_cancel(self._comprobacion))
             self._comprobacion = None

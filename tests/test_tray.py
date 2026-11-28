@@ -19,7 +19,7 @@ def textos(menu):
 def test_el_menu_tiene_las_entradas_del_plan():
     menu = tray.construir_menu(INFO)
     assert textos(menu) == [
-        "Mostrar panel", "Activo", "Perfil activo", "Normal", "Oscuro", "Código", "Siguiente perfil", "Comparar (A/B)", "Programas…", "Atajos…", "Iniciar con Windows",
+        "Mostrar panel", "Activo", "Perfil activo", "Normal", "Oscuro", "Código", "Siguiente perfil", "Comparar (A/B)", "Programas…", "Atajos…", "Iniciar con Windows", "Ajustes…",
         "Salir (restaura la pantalla)",
     ]
     assert sum(i.separador for i in menu) == 2
@@ -82,7 +82,7 @@ def test_la_bandeja_traduce_el_menu_y_envia_las_acciones():
     recibidas = []
     b = Bandeja(lambda accion, arg: recibidas.append((accion, arg)), lambda: INFO)
     items = [b._convertir(i) for i in tray.construir_menu(INFO)]
-    assert len(items) == 14
+    assert len(items) == 15
     por_texto = {getattr(i, "text", None): i for i in items}
     por_texto["Siguiente perfil"](b.icono)  # un MenuItem se invoca con el icono
     por_texto["Activo"](b.icono)
@@ -128,3 +128,11 @@ def test_la_bandeja_separa_el_texto_y_la_combinacion_con_un_tabulador():
     b = Bandeja(lambda *a: None, lambda: info)
     items = {getattr(i, "text", None): i for i in (b._convertir(m) for m in tray.construir_menu(info))}
     assert "Siguiente perfil\tCtrl+Alt+P" in items and "Comparar (A/B)" in items
+
+
+def test_el_menu_tiene_una_entrada_de_ajustes_antes_de_salir():
+    menu = tray.construir_menu(tray.InfoBandeja())
+    nombres = [i.texto for i in menu if not i.separador]
+    assert nombres[-2:] == ["Ajustes…", "Salir (restaura la pantalla)"]
+    por_texto = {i.texto: i for i in menu}
+    assert por_texto["Ajustes…"].accion == tray.AJUSTES and por_texto["Ajustes…"].atajo is None

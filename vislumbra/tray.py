@@ -31,6 +31,7 @@ COMPARAR = "comparar"
 ARRANQUE = "arranque"
 PROGRAMAS = "programas"
 ATAJOS = "atajos"
+AJUSTES = "ajustes"
 SALIR = "salir"
 
 
@@ -80,6 +81,7 @@ def construir_menu(info: InfoBandeja) -> list[ItemMenu]:
         ItemMenu("Programas…", PROGRAMAS),
         ItemMenu("Atajos…", ATAJOS),
         ItemMenu("Iniciar con Windows", ARRANQUE, marcado=info.arranque),
+        ItemMenu("Ajustes…", AJUSTES),
         ItemMenu("Salir (restaura la pantalla)", SALIR),
     ]
 
