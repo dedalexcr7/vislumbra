@@ -80,6 +80,7 @@ class Estado:
         self.programas: list[Asociacion] = list(conf.programas)  # programa -> perfil que se activa solo
         self._auto: _Automatico | None = None
         self.atajos: Atajos = conf.atajos.copia()  # atajos globales (se editan en el diálogo «Atajos…»)
+        self.actualizaciones_al_abrir: bool = conf.actualizaciones_al_abrir  # casilla de Ajustes
         self._sobre: dict[str, tuple[str, str]] = {}  # clave de monitor -> (programa, perfil) puesto por un programa
         self.programa_global: str | None = None  # el programa que cambió el perfil activo, si lo hay
         self._trabajo: dict[str, Perfil] = {}  # copias con cambios sin guardar, por nombre
@@ -275,6 +276,12 @@ class Estado:
             self.atajos.asignar_perfil(self._perfil(nombre).nombre, comb)
         else:
             raise ErrorAtajo("tipo de atajo desconocido.")
+
+    def poner_actualizaciones_al_abrir(self, valor: bool) -> None:
+        """Casilla «Buscar al abrir la app» de Ajustes (se guarda con ``persistir``)."""
+        if not isinstance(valor, bool):
+            raise TypeError("la casilla debe ser verdadero o falso.")
+        self.actualizaciones_al_abrir = valor
 
     def restaurar_atajos(self) -> list[str]:
         """Pone los atajos de las acciones en sus valores por defecto (los de perfil no se tocan)."""
@@ -696,4 +703,5 @@ class Estado:
             monitores={k: (v if guardado(v) else None) for k, v in self._fijos.items()},
             programas=[a for a in self.programas if guardado(a.perfil)],
             atajos=self._atajos_guardables(guardado),
+            actualizaciones_al_abrir=self.actualizaciones_al_abrir,
         )

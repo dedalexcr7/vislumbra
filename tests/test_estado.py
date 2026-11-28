@@ -776,3 +776,17 @@ def test_el_estado_no_modifica_los_atajos_de_la_configuracion_guardada_hasta_per
     est = Estado(conf, MONS)
     est.asignar_atajo(("accion", "preciso"), parsear("Ctrl+Alt+M"))
     assert conf.atajos.acciones["preciso"] is None
+
+
+def test_la_casilla_de_actualizaciones_se_hereda_se_cambia_y_se_persiste():
+    c = configuracion()
+    c.actualizaciones_al_abrir = True
+    est = Estado(c, MONS)
+    assert est.actualizaciones_al_abrir is True
+    est.poner_actualizaciones_al_abrir(False)
+    assert est.actualizaciones_al_abrir is False and c.actualizaciones_al_abrir is True  # lo guardado no cambia hasta persistir
+    assert est.conf_persistible().actualizaciones_al_abrir is False
+    est.poner_actualizaciones_al_abrir(True)
+    assert est.conf_persistible().actualizaciones_al_abrir is True
+    with pytest.raises(TypeError):
+        est.poner_actualizaciones_al_abrir("si")

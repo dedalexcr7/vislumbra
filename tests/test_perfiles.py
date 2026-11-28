@@ -387,3 +387,44 @@ def test_renombrar_mueve_el_atajo_de_perfil_y_borrar_lo_quita(conf):
     assert conf.atajos.perfiles["Noche"].texto() == "Ctrl+Alt+2" and "Oscuro" not in conf.atajos.perfiles
     conf.borrar("Código")
     assert list(conf.atajos.perfiles) == ["Noche"]
+
+
+# --- Ajustes: comprobar actualizaciones al abrir (fase 7) -------------------------------------------------
+def test_la_casilla_de_actualizaciones_va_desmarcada_y_se_guarda_de_ida_y_vuelta(tmp_path, conf):
+    assert conf.actualizaciones_al_abrir is False
+    ruta = tmp_path / "config.json"
+    conf.actualizaciones_al_abrir = True
+    perfiles.guardar_en(conf, ruta)
+    assert json.loads(ruta.read_text(encoding="utf-8"))["ajustes"] == {"actualizaciones_al_abrir": True}
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.actualizaciones_al_abrir is True and avisos == []
+
+
+def test_un_archivo_sin_ajustes_sigue_en_la_version_1_y_deja_la_casilla_desmarcada(tmp_path, conf):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(conf, ruta)
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    del datos["ajustes"]
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+    leida, avisos = perfiles.cargar(ruta)
+    assert datos["version"] == perfiles.VERSION == 1
+    assert leida.actualizaciones_al_abrir is False and avisos == []
+
+
+@pytest.mark.parametrize("ajustes", ["si", 1, [True], {"actualizaciones_al_abrir": "true"}, {"actualizaciones_al_abrir": 1}])
+def test_unos_ajustes_ilegibles_se_ignoran_con_aviso_y_no_dañan_el_archivo(tmp_path, conf, ajustes):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(conf, ruta)
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    datos["ajustes"] = ajustes
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.actualizaciones_al_abrir is False and any("ajustes" in a for a in avisos)
+    assert leida.nombres() == conf.nombres()
+
+
+def test_una_version_anterior_de_la_app_ignora_el_campo_nuevo(conf):
+    datos = conf.a_json()
+    assert "ajustes" in datos
+    # una app que no conozca «ajustes» solo lee las claves que sabe: el resto del archivo no cambia
+    assert {"version", "perfiles", "perfil_activo", "programas", "atajos", "monitores"} <= set(datos)
