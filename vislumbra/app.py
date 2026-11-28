@@ -41,7 +41,7 @@ INTERVALO_COLA_MS = 50
 ESPERA_RESET_MS = 600  # lo que espera ``--reset`` a que la app suelte la pantalla antes de aplicar la identidad
 REINTENTO_RECREAR_MS = 3000  # si al recuperar las pantallas (tras suspender, etc.) algo falla, se vuelve a intentar cada tanto
 ESPERA_COMPROBACION_MS = 2000  # tras un aviso de energía se espera a que Windows termine de despertar las pantallas
-ESPERA_ACTUALIZACION_MS = 15000  # la búsqueda automática de versión nueva (si la casilla está marcada) espera a que la app esté lista
+ESPERA_ACTUALIZACION_MS = 3000  # la búsqueda automática de versión nueva (si la casilla está marcada) espera solo a que la app esté lista
 
 
 def ruta_peticion() -> Path:
@@ -316,6 +316,9 @@ class App:
             self._atender_energia(tarea[1])
         elif tipo == "actualizacion":
             self._atender_actualizacion(tarea[1])
+        elif tipo == "actualizacion_fallida":  # en silencio: solo se quita el «Buscando…» si sigue en pantalla
+            if self.panel.lbl_aviso.cget("text") == "Buscando actualizaciones…":
+                self.panel.mensaje("", TEXTO_SUAVE, 0)
         elif tipo == "procesos":
             self._procesos_cambiaron(tarea[1], tarea[2] if len(tarea) > 2 else None)
 
@@ -597,6 +600,7 @@ class App:
         if self._cerrando:
             return
         self._registrar("Buscando actualizaciones (casilla «Buscar al abrir la app» marcada).")
+        self.panel.mensaje("Buscando actualizaciones…", TEXTO_SUAVE, 6)  # que se vea que la búsqueda ocurre
         threading.Thread(target=self._consultar_actualizacion_auto, name="vislumbra-actualizaciones", daemon=True).start()
 
     def _consultar_actualizacion_auto(self) -> None:
@@ -604,9 +608,11 @@ class App:
             resultado = self._comprobador()
         except actualizaciones.ErrorActualizacion as e:
             self._registrar(f"Búsqueda automática de actualizaciones sin resultado: {e}")
+            self.cola.put(("actualizacion_fallida",))
             return
         except Exception as e:  # noqa: BLE001 - no debe molestar ni romper nada
             self._registrar(f"Búsqueda automática de actualizaciones sin resultado ({type(e).__name__}).")
+            self.cola.put(("actualizacion_fallida",))
             return
         self.cola.put(("actualizacion", resultado))  # hilo secundario: solo encola
 

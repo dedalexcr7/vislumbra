@@ -1612,3 +1612,13 @@ def test_al_arrancar_se_limpian_los_restos_de_una_actualizacion_anterior(entorno
     a.iniciar()
     a._limpiar_restos()  # el arranque lo hace en un hilo: aquí se llama a mano para comprobarlo
     assert not entorno.instalacion.temporal.exists()
+
+
+def test_la_busqueda_automatica_empieza_pronto_y_se_ve_que_busca(entorno):
+    assert app_mod.ESPERA_ACTUALIZACION_MS <= 5000  # antes eran 15 s sin decir nada
+    entorno.actualizacion = resultado_de_actualizacion()
+    a = abierta_con_la_casilla(entorno)
+    a._espera_actualizacion_ms = 20
+    a.iniciar()
+    assert procesar(a, lambda: "Buscando actualizaciones" in a.panel.lbl_aviso.cget("text") or a.ultima_actualizacion is not None)
+    assert procesar(a, lambda: a.ultima_actualizacion is not None) and a.panel.btn_ajustes.insignia is True

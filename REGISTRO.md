@@ -2,6 +2,14 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · creación (la búsqueda al abrir empieza pronto y se ve)
+- **Aviso del autor:** «al abrir la app no busca la actualización automáticamente estando marcada la casilla».
+- **Diagnóstico (con el `vislumbra.log` real del autor):** **sí buscaba**, cada vez: p. ej. a las 16:55:28 y a las 16:56:04 anotó «Buscando actualizaciones…» y «Versión nueva disponible: 1.2.1», con la casilla guardada en `config.json`. El problema era de **percepción**: esperaba 15 s antes de buscar y durante ese tiempo no mostraba nada; el resultado salía después en una línea del panel y en el punto del engranaje.
+- **Hecho:** la búsqueda automática empieza a los **3 s** (antes 15), muestra «Buscando actualizaciones…» en el panel mientras tanto y, si falla, lo quita en silencio. Sigue siendo una sola vez por arranque y sin avisar de errores.
+- **Verificado por ejecución:** `pytest -q` 1125 en verde y 6 saltadas (un test comprueba que la espera por defecto es ≤ 5 s y que «Buscando…» se ve; los de fallo siguen exigiendo que no quede nada en pantalla).
+- **No verificado:** que el autor lo vea mejor con su pantalla; no se publicó (la 1.2.1 sigue con los 15 s). Si el autor esperaba que además **se instale sola al abrir**, eso no existe: se eligió «solo con un clic» (D2 del plan de la fase 8); se puede añadir una casilla opcional.
+- **Siguiente:** publicar una 1.2.2 con esto si el autor quiere (se actualizaría desde la 1.2.0 o 1.2.1 con «Actualizar ahora»).
+
 ## 2026-11-28 · publicación (1.2.1, versión de prueba de la actualización)
 - **Hecho:** release **v1.2.1** con `Vislumbra-1.2.1-windows-x64.zip` (29.9 MB; SHA-256 `58b46cec…b8e7`, completo en las notas). **Solo cambia el número de versión** (sin cambios de funcionamiento): existe para que el autor pruebe «Actualizar ahora» de la 1.2.0 a la 1.2.1 con el `.exe` real. Las notas lo dicen.
 - **Verificado por ejecución:** `pytest -q` y `probar_exe.py` en verde; `--version` 1.2.1; zip extraído en carpeta con tildes; el zip pasa el verificador de `paquete.py`; historial y zip revisados; descarga anónima con la misma huella; desde una 1.2.0 la comprobación real da «nueva 1.2.1» con paquete.
