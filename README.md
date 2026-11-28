@@ -2,14 +2,14 @@
 
 App **gratuita** y sencilla para Windows que ajusta la imagen de la pantalla: brillo, contraste, gamma (global y por canal R/G/B) y temperatura de color, desde un icono en la bandeja del sistema. Pensada para ver mejor las zonas oscuras en juegos y otros usos.
 
-> **Versión 1.0.0.** Hecha y probada por una sola persona, en un solo equipo (Windows 11, 3 monitores). Funciona ahí, pero **no se ha probado en otros equipos, con otras tarjetas gráficas ni con juegos en pantalla completa exclusiva**. Si algo falla, abre una incidencia. Consulta `PLAN.md` para el diseño y `REGISTRO.md` para lo que está verificado y lo que no.
+> **Versión 1.1.0.** Hecha y probada por una sola persona, en un solo equipo (Windows 11, 3 monitores). Funciona ahí, pero **no se ha probado en otros equipos, con otras tarjetas gráficas ni con juegos en pantalla completa exclusiva**. Si algo falla, abre una incidencia. Consulta `PLAN.md` para el diseño y `REGISTRO.md` para lo que está verificado y lo que no.
 
 ## Descargar (Windows 10 u 11, 64 bits)
-1. En la página de [**Releases**](https://github.com/dedalexcr7/vislumbra/releases/latest) baja `Vislumbra-1.0.0-windows-x64.zip`.
+1. En la página de [**Releases**](https://github.com/dedalexcr7/vislumbra/releases/latest) baja `Vislumbra-1.1.0-windows-x64.zip`.
 2. **Extrae la carpeta entera** (clic derecho → «Extraer todo») en un sitio fijo, por ejemplo `Documentos\Vislumbra`, y abre `Vislumbra.exe`. No necesita instalación ni permisos de administrador. No lo ejecutes desde dentro del `.zip`.
 3. Aparece el icono en la bandeja (junto al reloj; puede estar en la flecha `^`) y el panel.
 
-**Windows puede avisar** («Windows protegió su PC»): el programa no está firmado, porque la firma de código es de pago. Para abrirlo: **Más información → Ejecutar de todas formas**. Si quieres comprobar que el archivo es el original, compara su huella SHA-256 con la de las notas de la release (`Get-FileHash .\Vislumbra-1.0.0-windows-x64.zip` en PowerShell). El código completo está en este repositorio y puedes compilarlo tú (ver más abajo).
+**Windows puede avisar** («Windows protegió su PC»): el programa no está firmado, porque la firma de código es de pago. Para abrirlo: **Más información → Ejecutar de todas formas**. Si quieres comprobar que el archivo es el original, compara su huella SHA-256 con la de las notas de la release (`Get-FileHash .\Vislumbra-1.1.0-windows-x64.zip` en PowerShell). El código completo está en este repositorio y puedes compilarlo tú (ver más abajo).
 
 **Si la pantalla se queda mal:** pulsa **Ctrl+Alt+0** (emergencia), o desde una terminal en la carpeta ejecuta `vislumbra-cli.exe --reset`. Cerrar la app con «Salir» también la restaura.
 
@@ -72,7 +72,7 @@ python herramientas/probar_exe.py           # prueba de humo: no toca la pantall
 - **Mantén juntos el `.exe` y la carpeta `_internal`**: `Vislumbra.exe` no funciona sin ella. Para repartirlo, comprime la carpeta entera en un `.zip`.
 - **Sin terminal no hay dónde escribir los errores:** lo que saldría por pantalla (un error interno, o `--version` o `--help` lanzados desde `Vislumbra.exe`) se guarda en `%APPDATA%\Vislumbra\vislumbra.log`, que se crea solo si hay algo que escribir y se recorta al pasar de 256 KB. **Puede contener rutas de tu equipo** (por ejemplo, en un error): revísalo antes de compartirlo. No se envía a ningún sitio.
 - **Sin firmar:** Windows (SmartScreen, Smart App Control) o un antivirus pueden avisar al abrir un `.exe` sin firma y sin reputación, sobre todo si se descarga de Internet. **No está verificado** más allá de un análisis local de Windows Defender sobre una compilación de prueba. Smart App Control, si está activo, puede bloquearlo sin opción de «Ejecutar de todas formas».
-- El `.exe` de la 1.0.0 se compiló con **Python 3.12**.
+- El `.exe` de la 1.1.0 se compiló con **Python 3.12**.
 
 ## Cómo funciona
 Usa la rampa de gamma de Windows (GDI), sin tocar el registro ni los drivers. La configuración de cada usuario se guarda en `%APPDATA%\Vislumbra`, fuera del repositorio. El archivo guarda, para recordar qué perfil lleva cada monitor, el identificador de Windows de cada monitor (incluye un código del modelo); no se envía a ningún sitio.
