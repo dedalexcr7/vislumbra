@@ -132,7 +132,7 @@ Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por é
   - **Minimizar** deja la app en la barra de tareas (no la manda a la bandeja).
   - **Cerrar el panel** la manda a los iconos ocultos de la bandeja, y el icono de la barra de tareas desaparece.
   - **Arranque con Windows:** sigue oculto, solo en la bandeja; el icono de la barra de tareas aparece únicamente cuando se abre el panel.
-- **Ajustes** (**hecho en la 1.1.5 y, sin publicar, reorganizado por secciones con una barra lateral**: General con «Programas…» y «Atajos de teclado…», Actualizaciones y Avanzado (vacía, para opciones extra); falta mover a General «Iniciar con Windows» y las demás opciones generales; decidido por el autor): un menú o ventana aparte, abierto con un **botón de engranaje** (solo icono, mismo estilo de diseño que el resto) abajo a la derecha del panel, en el hueco vacío de esa esquina, para ahorrar espacio en el panel principal. Con tres secciones:
+- **Ajustes** (**hecho en la 1.1.5 y reorganizado por secciones con una barra lateral en la 1.1.6**: General con «Programas…» y «Atajos de teclado…», Actualizaciones y Avanzado (vacía, para opciones extra); falta mover a General «Iniciar con Windows» y las demás opciones generales; decidido por el autor): un menú o ventana aparte, abierto con un **botón de engranaje** (solo icono, mismo estilo de diseño que el resto) abajo a la derecha del panel, en el hueco vacío de esa esquina, para ahorrar espacio en el panel principal. Con tres secciones:
   1. **General:** de momento solo «Iniciar con Windows» (hoy solo está en el menú de la bandeja).
   2. **Atajos:** lo que hoy hace el botón «Atajos…» del panel (que se retira del panel; el acceso desde la bandeja se mantiene).
   3. **Actualizaciones:**

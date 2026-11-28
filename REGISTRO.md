@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · publicación (1.1.6)
+- **Hecho:** release **v1.1.6** con `Vislumbra-1.1.6-windows-x64.zip` (21,6 MB; SHA-256 `bb55195c…5a4b`, completo en las notas): Ajustes por secciones con barra lateral (General con Programas y Atajos, Actualizaciones y Avanzado) y «Programas…» fuera del panel. README al día. Compilado con Python 3.12 **en una carpeta temporal** (el autor tenía una compilación abierta en `dist\`).
+- **Para qué:** el autor tiene la 1.1.5 en su carpeta de descargas y quiere probar que la app avise de la versión nueva al iniciar (casilla «Buscar al abrir la app»). La app **avisa y abre la página**; no descarga ni instala sola.
+- **Verificado por ejecución:** `pytest -q` 998 en verde y 6 saltadas; compilación y `probar_exe.py` en verde; `--version` 1.1.6; zip extraído en carpeta con tildes (`--version` 1.1.6); historial (un solo autor `noreply`, sin firmas ni correos reales) y zip (sin rutas personales) revisados; descarga anónima con la misma huella.
+- **Siguiente:** que el autor abra la 1.1.5 con la casilla marcada y compruebe el aviso; después, mover a General «Iniciar con Windows» y demás, icono en la barra de tareas y desconectar pantallas.
+
 ## 2026-11-28 · creación («Programas…» sale del panel)
 - **Pedido del autor:** quitar «Programas…» del panel principal, ya que está en Ajustes → General.
 - **Hecho:** se quita el botón del panel (`btn_programas`); `Panel.abrir_programas` se queda porque lo usan Ajustes y la bandeja («Programas…» sigue en el menú de la bandeja). README al día.
