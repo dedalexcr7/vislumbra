@@ -32,6 +32,8 @@ BYTES_MAX = 512 * 1024
 NOTAS_MAX = 4000  # caracteres por versión
 
 AL_DIA, NUEVA = "al_dia", "nueva"
+PROPIETARIO = "dedalexcr7"  # solo se instala lo que publicó el propietario del repositorio (fase 8)
+DESCARGA_MAX = 80 * 1024 * 1024  # bytes: tope del paquete de una versión
 
 
 class ErrorActualizacion(Exception):
@@ -47,12 +49,25 @@ class Novedad:
 
 
 @dataclass(frozen=True)
+class Paquete:
+    """El archivo de una versión que se puede descargar e instalar (fase 8). Todo viene de la API de GitHub y se
+    comprueba antes de aceptarlo (``_paquete_de``); ``sha256`` es la huella que calcula GitHub, no la de las notas."""
+
+    nombre: str  # «Vislumbra-1.2.0-windows-x64.zip»
+    url: str  # siempre ``PREFIJO_PAGINA`` + «releases/download/vX.Y.Z/» + nombre
+    tamano: int  # bytes
+    sha256: str  # 64 caracteres hexadecimales en minúsculas
+
+
+@dataclass(frozen=True)
 class Resultado:
     estado: str  # AL_DIA o NUEVA
     instalada: str
     ultima: str
     url: str  # página de la última versión (siempre dentro de ``PREFIJO_PAGINA``)
     novedades: tuple[Novedad, ...]  # de la más nueva a la más antigua
+    paquete: Paquete | None = None  # solo con una versión nueva y todas las comprobaciones superadas
+    motivo_sin_paquete: str = ""  # por qué no se puede instalar sola (se sigue pudiendo abrir la página)
 
 
 # --- Lógica pura ---------------------------------------------------------------------------------------
@@ -117,14 +132,43 @@ def interpretar(datos: object, instalada: str) -> Resultado:
         fecha = str(r.get("published_at") or "")[:10]
         validas.append((_normalizar(t), Novedad(
             ".".join(map(str, t)), fecha, notas_a_texto(r.get("body")), url if url_segura(url) else PAGINA_RELEASES,
-        )))
+        ), r))
     if not validas:
         raise ErrorActualizacion("GitHub no devolvió ninguna versión publicada.")
-    validas.sort(key=lambda par: par[0], reverse=True)
-    novedades = tuple(n for _, n in validas)
+    validas.sort(key=lambda trio: trio[0], reverse=True)
+    novedades = tuple(n for _, n, _ in validas)
     ultima = novedades[0]
     nueva = es_mas_nueva(ultima.version, instalada)
-    return Resultado(NUEVA if nueva else AL_DIA, instalada, ultima.version, ultima.url, novedades)
+    paquete, motivo = _paquete_de(validas[0][2], ultima.version) if nueva else (None, "")
+    return Resultado(NUEVA if nueva else AL_DIA, instalada, ultima.version, ultima.url, novedades, paquete, motivo)
+
+
+def _paquete_de(r: dict, version: str) -> tuple[Paquete | None, str]:
+    """El archivo instalable de una release, o ``None`` y el motivo. Exige: etiqueta ``vX.Y.Z``, release y archivo del
+    propietario, el nombre exacto, una huella SHA-256 de GitHub, un tamaño razonable y (si las notas llevan huella) que
+    coincida con la de GitHub."""
+    if r.get("tag_name") != f"v{version}":
+        return None, "La etiqueta de la release no tiene el formato esperado."
+    if (r.get("author") or {}).get("login") != PROPIETARIO:
+        return None, "La release no la publicó el propietario del proyecto."
+    nombre = f"Vislumbra-{version}-windows-x64.zip"
+    archivos = [a for a in (r.get("assets") or []) if isinstance(a, dict) and a.get("name") == nombre]
+    if len(archivos) != 1:
+        return None, "La release no incluye el archivo esperado."
+    a = archivos[0]
+    if (a.get("uploader") or {}).get("login") != PROPIETARIO or a.get("state") != "uploaded":
+        return None, "El archivo de la release no lo subió el propietario del proyecto."
+    digest = a.get("digest")
+    m = re.fullmatch(r"sha256:([0-9a-f]{64})", digest) if isinstance(digest, str) else None
+    if m is None:
+        return None, "GitHub no da la huella SHA-256 de este archivo."
+    tamano = a.get("size")
+    if not isinstance(tamano, int) or isinstance(tamano, bool) or not 0 < tamano <= DESCARGA_MAX:
+        return None, "El tamaño del archivo no es razonable."
+    notas = r.get("body") if isinstance(r.get("body"), str) else ""
+    if any(h.lower() != m.group(1) for h in re.findall(r"SHA-256:?\**\s*`?([0-9a-fA-F]{64})", notas)):
+        return None, "La huella de las notas no coincide con la de GitHub."
+    return Paquete(nombre, f"{PREFIJO_PAGINA}releases/download/v{version}/{nombre}", tamano, m.group(1)), ""
 
 
 # --- Red ---------------------------------------------------------------------------------------------------
