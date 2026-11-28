@@ -21,7 +21,7 @@ from .estado import Estado
 from .perfiles import ErrorPerfil
 from .programas import ALCANCE_ACTIVO, ALCANCE_VENTANA, alcance_de_monitor, clave_de_alcance
 from .widgets import (
-    ACENTO, AVISO, PELIGRO, TEXTO_SUAVE, BORDE_BOTON, BORDE_VENTANA, CABECERA, CAMPO, FONDO_VENTANA, LINEA, PISTA, TEXTO, Boton, CampoRedondo, Casilla, Selector, Tarjeta,
+    ACENTO, AVISO, PELIGRO, TEXTO_SUAVE, BORDE_BOTON, BORDE_VENTANA, CABECERA, CAMPO, FONDO_VENTANA, LINEA, PISTA, TEXTO, Boton, CampoRedondo, Casilla, ItemLateral, Selector, Tarjeta,
     fuente, nueva_posicion, px, rect_redondeado,
 )
 
@@ -560,57 +560,129 @@ def atajos(raiz: tk.Misc, estado: Estado, gestor, al_cambiar: Callable[[], None]
     ejecutar(raiz, DialogoAtajos(raiz, estado, gestor, al_cambiar, resultados))
 
 
-# --- Ajustes: actualizaciones y atajos (fase 7) --------------------------------------------------------------------
+# --- Ajustes por secciones (fase 7) ------------------------------------------------------------------------------
 class DialogoAjustes(Dialogo):
-    """Ventana de Ajustes: **Actualizaciones** (buscar, descargar, novedades y la casilla de buscar al abrir) y **Atajos**.
+    """Ventana de Ajustes con una barra lateral de secciones: **General** (Programas y Atajos), **Actualizaciones** y
+    **Avanzado** (vacía por ahora: ahí irán las opciones extra).
 
-    Buscar una versión nueva es lo único que usa la red (``actualizaciones.py``): ocurre solo al pulsar el botón, nunca al
-    abrir esta ventana. La consulta va en un hilo y el resultado vuelve por una cola que este diálogo vacía cada 100 ms (el
-    hilo no toca ningún widget). El ancho es fijo: los mensajes largos se parten en líneas, no ensanchan la ventana.
+    El tamaño es **fijo**: se mide la sección más grande y todas caben en él, así que cambiar de sección no mueve ni
+    redimensiona la ventana (lección de I-13). Buscar una versión nueva es lo único que usa la red (``actualizaciones.py``):
+    solo al pulsar el botón. La consulta va en un hilo y su resultado vuelve por una cola que este diálogo vacía cada 100 ms
+    (el hilo no toca ningún widget); sigue aunque se cambie de sección.
     """
 
-    ANCHO_NOTAS = 62  # caracteres
+    ANCHO_NOTAS = 56  # caracteres
+    SECCIONES = (("general", "General"), ("actualizaciones", "Actualizaciones"), ("avanzado", "Avanzado"))
 
     def __init__(
         self, raiz: tk.Misc, estado: Estado, al_cambiar: Callable[[], None], *, version: str,
         comprobar: Callable[[], object], ultimo: Callable[[], object] = lambda: None,
         al_resultado: Callable[[object], None] = lambda r: None,
         abrir_pagina: Callable[[str], bool] = actualizaciones.abrir_pagina, abrir_atajos: Callable[[], None] = lambda: None,
+        abrir_programas: Callable[[], None] = lambda: None, seccion: str | None = "general",
     ):
-        super().__init__(raiz, "Ajustes", f"Vislumbra {version}", [("Cerrar", None, "activo")])
+        super().__init__(raiz, "Ajustes", "", [("Cerrar", None, "activo")])
+        self._cuerpo.winfo_children()[0].destroy()  # el mensaje de la base: aquí la versión va en la barra lateral
         self.estado, self._al_cambiar, self._version = estado, al_cambiar, version
         self._comprobar, self._al_resultado = comprobar, al_resultado
-        self._abrir_pagina, self._abrir_atajos = abrir_pagina, abrir_atajos
+        self._abrir_pagina, self._abrir_atajos, self._abrir_programas = abrir_pagina, abrir_atajos, abrir_programas
         self._resultados: queue.Queue = queue.Queue()
         self._buscando = False
         self._sondeo: str | None = None
         self._url_descarga = ""
-        self.lbl_version = self._cuerpo.winfo_children()[0]  # la línea «Vislumbra 1.1.5» del mensaje base
-        marco = tk.Frame(self._cuerpo, bg=FONDO_VENTANA)
-        marco.pack(before=self._fila, fill="x", pady=(px(10), 0))
-        ancho_msg = px(self.ANCHO_TEXTO + 100)  # menos que el recuadro de novedades: los mensajes largos se parten, no ensanchan
+        self.seccion_actual = ""
+        self.secciones: dict[str, tk.Frame] = {}
+        self.items_lateral: dict[str, ItemLateral] = {}
 
-        def titulo(texto: str, arriba: int = 8) -> None:
-            tk.Label(marco, text=texto, bg=FONDO_VENTANA, fg=TEXTO, font=fuente(12, True), anchor="w").pack(fill="x", pady=(px(arriba), px(4)))
+        cuerpo = tk.Frame(self._cuerpo, bg=FONDO_VENTANA)
+        cuerpo.pack(before=self._fila, fill="both", expand=True)
+        lateral = tk.Frame(cuerpo, bg=FONDO_VENTANA)
+        lateral.pack(side="left", fill="y")
+        for nombre, texto in self.SECCIONES:
+            item = ItemLateral(lateral, texto, lambda n=nombre: self.mostrar_seccion(n))
+            item.pack(anchor="w", pady=(0, px(2)))
+            self.items_lateral[nombre] = item
+        self.lbl_version = tk.Label(lateral, text=f"Vislumbra {version}", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(11), anchor="w")
+        self.lbl_version.pack(side="bottom", anchor="w", padx=(px(16), 0))
+        tk.Frame(cuerpo, bg=LINEA, width=1).pack(side="left", fill="y", padx=(px(12), px(16)))
+        self._contenedor = tk.Frame(cuerpo, bg=FONDO_VENTANA)
+        self._contenedor.pack(side="left", fill="both", expand=True)
+        self.secciones["general"] = self._seccion_general()
+        self.secciones["actualizaciones"] = self._seccion_actualizaciones()
+        self.secciones["avanzado"] = self._seccion_avanzado()
+        self.update_idletasks()  # el tamaño fijo es el de la sección más grande: así cambiar de sección no redimensiona nada
+        self._contenedor.configure(
+            width=max(f.winfo_reqwidth() for f in self.secciones.values()), height=max(f.winfo_reqheight() for f in self.secciones.values()),
+        )
+        self._contenedor.pack_propagate(False)
+        self.mostrar_seccion(seccion if seccion in self.secciones else "general")
 
-        titulo("Actualizaciones", 0)
-        fila = tk.Frame(marco, bg=FONDO_VENTANA)
+        previo = ultimo()
+        if previo is not None:
+            self._mostrar(previo)
+        else:
+            self._estado("Aún no se ha buscado. Pulsa «Buscar actualizaciones».", TEXTO_SUAVE)
+            self._notas_texto("Las novedades de cada versión aparecen al buscar actualizaciones.")
+
+    # -- secciones -------------------------------------------------------------------------------------------------
+    def _marco(self) -> tk.Frame:
+        return tk.Frame(self._contenedor, bg=FONDO_VENTANA)
+
+    @staticmethod
+    def _titulo(padre: tk.Misc, texto: str, arriba: int = 0) -> None:
+        tk.Label(padre, text=texto, bg=FONDO_VENTANA, fg=TEXTO, font=fuente(14, True), anchor="w").pack(fill="x", pady=(px(arriba), px(8)))
+
+    @staticmethod
+    def _subtitulo(padre: tk.Misc, texto: str, arriba: int = 12) -> None:
+        tk.Label(padre, text=texto, bg=FONDO_VENTANA, fg=TEXTO, font=fuente(12, True), anchor="w").pack(fill="x", pady=(px(arriba), px(2)))
+
+    @staticmethod
+    def _descripcion(padre: tk.Misc, texto: str, ancho: int) -> None:
+        tk.Label(padre, text=texto, bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(11), anchor="w", justify="left", wraplength=ancho).pack(fill="x", pady=(0, px(6)))
+
+    def _seccion_general(self) -> tk.Frame:
+        m = self._marco()
+        ancho = px(360)
+        self._titulo(m, "General")
+        self._subtitulo(m, "Programas", 0)
+        self._descripcion(m, "Asocia un programa o un juego a un perfil: se activa solo mientras esté abierto y al cerrarlo vuelve el de antes.", ancho)
+        self.btn_programas = Boton(m, "Programas…", lambda: self._sub_dialogo(self._abrir_programas), minimo=76)
+        self.btn_programas.pack(anchor="w")
+        self._subtitulo(m, "Atajos de teclado")
+        self._descripcion(m, "Combinaciones para cambiar de perfil, comparar con la pantalla original o soltarla en una emergencia.", ancho)
+        self.btn_atajos = Boton(m, "Atajos de teclado…", lambda: self._sub_dialogo(self._abrir_atajos), minimo=76)
+        self.btn_atajos.pack(anchor="w")
+        return m
+
+    def _seccion_avanzado(self) -> tk.Frame:
+        m = self._marco()
+        self._titulo(m, "Avanzado")
+        tk.Label(
+            m, text="Aquí irán opciones avanzadas más adelante. Por ahora no hay ninguna.", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12),
+            anchor="w", justify="left", wraplength=px(360),
+        ).pack(fill="x")
+        return m
+
+    def _seccion_actualizaciones(self) -> tk.Frame:
+        m = self._marco()
+        self._titulo(m, "Actualizaciones")
+        fila = tk.Frame(m, bg=FONDO_VENTANA)
         fila.pack(fill="x")
         self.btn_buscar = Boton(fila, "Buscar actualizaciones", self.buscar, estilo="activo", minimo=76)
         self.btn_buscar.pack(side="left")
         self.btn_descargar = Boton(fila, "Descargar", self._descargar, minimo=76)  # solo se muestra si hay versión nueva
-        self.lbl_estado = tk.Label(marco, text="", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12), anchor="w", justify="left", wraplength=ancho_msg)
+        self.lbl_estado = tk.Label(m, text="", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12), anchor="w", justify="left")
         self.lbl_estado.pack(fill="x", pady=(px(8), 0))
-        self.var_al_abrir = tk.BooleanVar(master=self, value=estado.actualizaciones_al_abrir)
-        self.chk_al_abrir = Casilla(marco, "Buscar al abrir la app", self.var_al_abrir, self._al_abrir_cambiado)
+        self.var_al_abrir = tk.BooleanVar(master=self, value=self.estado.actualizaciones_al_abrir)
+        self.chk_al_abrir = Casilla(m, "Buscar al abrir la app", self.var_al_abrir, self._al_abrir_cambiado)
         self.chk_al_abrir.pack(anchor="w", pady=(px(6), 0))
         info = tk.Label(
-            marco, text="Solo se conecta con GitHub para preguntar por versiones nuevas; no envía datos tuyos.",
-            bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(11), anchor="w", justify="left", wraplength=ancho_msg,
+            m, text="Solo se conecta con GitHub para preguntar por versiones nuevas; no envía datos tuyos.",
+            bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(11), anchor="w", justify="left",
         )
         info.pack(fill="x")
-        titulo("Novedades")
-        caja = tk.Frame(marco, bg=BORDE_BOTON, padx=1, pady=1)
+        self._subtitulo(m, "Novedades")
+        caja = tk.Frame(m, bg=BORDE_BOTON, padx=1, pady=1)
         caja.pack(fill="x")
         self.notas = tk.Text(
             caja, width=self.ANCHO_NOTAS, height=9, wrap="word", bg=CAMPO, fg=TEXTO, relief="flat", bd=0, highlightthickness=0,
@@ -621,15 +693,16 @@ class DialogoAjustes(Dialogo):
             etiqueta.configure(wraplength=self.notas.winfo_reqwidth() - px(12))
         self.notas.tag_configure("version", font=fuente(12, True), foreground=ACENTO, spacing1=px(6))
         self.notas.tag_configure("suave", foreground=TEXTO_SUAVE)
-        titulo("Atajos", 12)
-        self.btn_atajos = Boton(marco, "Atajos de teclado…", self._atajos, minimo=76)
-        self.btn_atajos.pack(anchor="w")
-        previo = ultimo()
-        if previo is not None:
-            self._mostrar(previo)
-        else:
-            self._estado("Aún no se ha buscado. Pulsa «Buscar actualizaciones».", TEXTO_SUAVE)
-            self._notas_texto("Las novedades de cada versión aparecen al buscar actualizaciones.")
+        return m
+
+    def mostrar_seccion(self, nombre: str) -> None:
+        if nombre not in self.secciones:
+            return
+        for n, marco in self.secciones.items():
+            marco.pack_forget()
+            self.items_lateral[n].elegir(n == nombre)
+        self.secciones[nombre].pack(fill="both", expand=True, anchor="nw")
+        self.seccion_actual = nombre
 
     # -- mostrar -------------------------------------------------------------------------------------------------
     def _estado(self, texto: str, color_: str) -> None:
@@ -700,14 +773,15 @@ class DialogoAjustes(Dialogo):
         if self._url_descarga and not self._abrir_pagina(self._url_descarga):
             self._estado("No se pudo abrir el navegador. Ve a la página de Releases del proyecto en GitHub.", PELIGRO)
 
-    # -- casilla y atajos ------------------------------------------------------------------------------------------
+    # -- casilla y otros diálogos ----------------------------------------------------------------------------------
     def _al_abrir_cambiado(self) -> None:
         self.estado.poner_actualizaciones_al_abrir(bool(self.var_al_abrir.get()))
         self._al_cambiar()
 
-    def _atajos(self) -> None:
-        self._abrir_atajos()
-        try:  # el diálogo de atajos soltó la captura al cerrarse: se recupera
+    def _sub_dialogo(self, abrir: Callable[[], None]) -> None:
+        """Abre otro diálogo (Programas o Atajos) encima; al cerrarse suelta la captura, así que se recupera aquí."""
+        abrir()
+        try:
             self.grab_set()
         except tk.TclError:
             pass
@@ -726,7 +800,9 @@ class DialogoAjustes(Dialogo):
 def ajustes(
     raiz: tk.Misc, estado: Estado, al_cambiar: Callable[[], None], *, version: str, comprobar: Callable[[], object],
     ultimo: Callable[[], object], al_resultado: Callable[[object], None], abrir_atajos: Callable[[], None],
+    abrir_programas: Callable[[], None], seccion: str | None = "general",
 ) -> None:
     ejecutar(raiz, DialogoAjustes(
-        raiz, estado, al_cambiar, version=version, comprobar=comprobar, ultimo=ultimo, al_resultado=al_resultado, abrir_atajos=abrir_atajos,
+        raiz, estado, al_cambiar, version=version, comprobar=comprobar, ultimo=ultimo, al_resultado=al_resultado,
+        abrir_atajos=abrir_atajos, abrir_programas=abrir_programas, seccion=seccion,
     ))

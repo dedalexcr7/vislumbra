@@ -188,3 +188,19 @@ def test_el_boton_engranaje_se_dibuja_sin_texto_y_responde(ventana):
     b.invocar()
     assert pulsado == [1]
     b.destroy()
+
+
+# --- Barra lateral de secciones (Ajustes) ----------------------------------------------------------------------------
+def test_item_lateral_se_elige_y_responde(ventana):
+    pulsados = []
+    i = widgets.ItemLateral(ventana, "General", lambda: pulsados.append(1))
+    i.pack()
+    ventana.update_idletasks()
+    assert i.cget("text") == "General" and not i.elegido
+    sin_elegir = {i.type(x) for x in i.find_all()}
+    i.elegir(True)
+    assert i.elegido and len(i.find_all()) > len(sin_elegir)  # la elegida lleva fondo y raya de acento
+    i.invocar()
+    assert pulsados == [1]
+    assert i.winfo_reqwidth() == widgets.px(140) and i.winfo_reqheight() == widgets.px(34)
+    i.destroy()

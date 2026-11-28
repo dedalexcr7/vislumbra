@@ -271,6 +271,46 @@ class BotonEngranaje(Boton):
         self.create_oval(cx - px(2.8), cy - px(2.8), cx + px(2.8), cy + px(2.8), fill=relleno, outline="")  # el agujero
 
 
+# --- Barra lateral de secciones ---------------------------------------------------------------------------
+class ItemLateral(tk.Canvas):
+    """Entrada de una barra lateral (Ajustes): texto a la izquierda; la elegida lleva fondo y una raya de acento."""
+
+    def __init__(self, master, texto: str, comando: Callable[[], None] | None = None, ancho: int = 140, alto: int = 34, tam: int = 13):
+        super().__init__(master, cursor="hand2", takefocus=False, width=px(ancho), height=px(alto), **_lienzo(master))
+        self._texto, self._comando, self.elegido, self._encima = texto, comando, False, False
+        self._fuente = fuente(tam)
+        self.bind("<Configure>", lambda e: self._dibujar())
+        self.bind("<Enter>", lambda e: self._poner_encima(True))
+        self.bind("<Leave>", lambda e: self._poner_encima(False))
+        self.bind("<ButtonRelease-1>", lambda e: self.invocar() if 0 <= e.x < self.winfo_width() and 0 <= e.y < self.winfo_height() else None)
+        self._dibujar()
+
+    def cget(self, clave):
+        return self._texto if clave == "text" else super().cget(clave)
+
+    def elegir(self, valor: bool) -> None:
+        self.elegido = bool(valor)
+        self._dibujar()
+
+    def invocar(self) -> None:
+        if self._comando is not None:
+            self._comando()
+
+    def _poner_encima(self, valor: bool) -> None:
+        self._encima = valor
+        self._dibujar()
+
+    def _dibujar(self) -> None:
+        self.delete("all")
+        w = self.winfo_width() if self.winfo_width() > 1 else px(140)
+        h = px(34)
+        if self.elegido or self._encima:
+            rect_redondeado(self, 0.5, 0.5, w - 0.5, h - 0.5, px(7), fill=PESTANA_ACTIVA if self.elegido else BOTON_HOVER, outline="")
+        if self.elegido:
+            self.create_line(px(3), px(8), px(3), h - px(8), fill=ACENTO, width=px(3), capstyle="round")
+        self.create_text(px(16), h / 2, text=self._texto, fill=TEXTO if (self.elegido or self._encima) else TEXTO_SUAVE, font=self._fuente, anchor="w")
+
+
 # --- Casilla --------------------------------------------------------------------------------------------
 class Casilla(tk.Canvas):
     """Casilla con texto, ligada a una ``BooleanVar``. Al pulsar cambia la variable y llama al comando (como ``tk.Checkbutton``)."""

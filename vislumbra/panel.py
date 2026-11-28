@@ -586,7 +586,7 @@ class Panel:
             comprobar=getattr(c, "comprobar_actualizacion", lambda: actualizaciones.comprobar(__version__)),
             ultimo=lambda: getattr(c, "ultima_actualizacion", None),
             al_resultado=getattr(c, "recordar_actualizacion", lambda r: None),
-            abrir_atajos=self.abrir_atajos,
+            abrir_atajos=self.abrir_atajos, abrir_programas=self.abrir_programas,
         )
 
     # -- diálogos --------------------------------------------------------------------------------------------------------------

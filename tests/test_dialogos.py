@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pruebas de ``vislumbra.dialogos``: se crean ocultos y se «pulsan» por código (no bloquean ni tocan la pantalla)."""
 
+import tkinter as tk
+
 import pytest
 
 from vislumbra import dialogos
@@ -462,9 +464,9 @@ def _resultado(estado="nueva", instalada="1.1.5", ultima="1.2.0", notas_larga=Fa
 class _Ajustes:
     """Diálogo de ajustes con todo lo de fuera sustituido: cuenta llamadas y guarda lo que ocurre."""
 
-    def __init__(self, ventana, resultado=None, ultimo=None, version="1.1.5"):
+    def __init__(self, ventana, resultado=None, ultimo=None, version="1.1.5", seccion="general"):
         self.estado = _estado_de_prueba()
-        self.llamadas, self.cambios, self.guardados, self.paginas, self.atajos = 0, [], [], [], []
+        self.llamadas, self.cambios, self.guardados, self.paginas, self.atajos, self.programas = 0, [], [], [], [], []
         self.resultado, self.espera = resultado if resultado is not None else _resultado(), None
 
         def comprobar():
@@ -479,6 +481,7 @@ class _Ajustes:
             ventana, self.estado, lambda: self.cambios.append(1), version=version, comprobar=comprobar,
             ultimo=lambda: ultimo, al_resultado=self.guardados.append,
             abrir_pagina=lambda url: self.paginas.append(url) or True, abrir_atajos=lambda: self.atajos.append(1),
+            abrir_programas=lambda: self.programas.append(1), seccion=seccion,
         )
 
     def esperar(self, condicion, segundos=3.0):
@@ -515,6 +518,7 @@ def test_ajustes_muestra_la_version_y_no_busca_nada_por_su_cuenta(ajustes):
     assert not a.d.var_al_abrir.get()  # desmarcada por defecto
     assert "Aún no" in a.d.lbl_estado.cget("text")
     assert a.d.btn_descargar.winfo_manager() == ""  # sin versión nueva no hay botón de descarga
+    assert a.d.seccion_actual == "general"  # se abre en General
 
 
 def test_buscar_con_version_nueva_la_muestra_y_ofrece_descargarla(ajustes):
@@ -629,3 +633,102 @@ def test_la_ventana_de_ajustes_no_cambia_de_ancho_con_resultados_largos(ajustes)
     assert a.esperar(lambda: a.llamadas == 2 and a.d.btn_buscar.cget("state") == "normal")
     a.d.update_idletasks()
     assert a.d.winfo_reqwidth() == ancho
+
+
+# --- Ajustes por secciones: barra lateral con General, Actualizaciones y Avanzado ----------------------------------------------
+def test_la_barra_lateral_tiene_las_tres_secciones_y_se_abre_en_general(ajustes):
+    a = ajustes()
+    assert [i.cget("text") for i in a.d.items_lateral.values()] == ["General", "Actualizaciones", "Avanzado"]
+    assert list(a.d.secciones) == ["general", "actualizaciones", "avanzado"]
+    assert a.d.seccion_actual == "general"
+    visibles = [n for n, f in a.d.secciones.items() if f.winfo_manager()]
+    assert visibles == ["general"]
+    assert [n for n, i in a.d.items_lateral.items() if i.elegido] == ["general"]
+
+
+def test_pulsar_una_seccion_la_muestra_y_oculta_las_demas(ajustes):
+    a = ajustes()
+    for nombre in ("actualizaciones", "avanzado", "general", "avanzado"):
+        a.d.items_lateral[nombre].invocar()
+        assert a.d.seccion_actual == nombre
+        assert [n for n, f in a.d.secciones.items() if f.winfo_manager()] == [nombre]
+        assert [n for n, i in a.d.items_lateral.items() if i.elegido] == [nombre]
+
+
+@pytest.mark.parametrize("pedida, esperada", [("actualizaciones", "actualizaciones"), ("avanzado", "avanzado"), ("no-existe", "general"), (None, "general")])
+def test_se_puede_abrir_directamente_en_una_seccion(ventana, pedida, esperada):
+    d = dialogos.DialogoAjustes(ventana, _estado_de_prueba(), lambda: None, version="1.1.5", comprobar=lambda: None, seccion=pedida)
+    try:
+        assert d.seccion_actual == esperada
+    finally:
+        d.destroy()
+
+
+def test_general_tiene_programas_y_atajos(ajustes):
+    a = ajustes()
+    a.d.btn_programas.invocar()
+    a.d.btn_atajos.invocar()
+    a.d.btn_atajos.invocar()
+    assert a.programas == [1] and a.atajos == [1, 1]
+    # los dos botones pertenecen a la sección General
+    def dentro(widget, marco):
+        while widget is not None:
+            if widget is marco:
+                return True
+            widget = widget.master
+        return False
+
+    assert dentro(a.d.btn_programas, a.d.secciones["general"]) and dentro(a.d.btn_atajos, a.d.secciones["general"])
+    assert dentro(a.d.btn_buscar, a.d.secciones["actualizaciones"]) and dentro(a.d.chk_al_abrir, a.d.secciones["actualizaciones"])
+
+
+def test_avanzado_esta_preparado_para_lo_que_venga(ajustes):
+    a = ajustes()
+    a.d.items_lateral["avanzado"].invocar()
+    textos = [w.cget("text") for w in a.d.secciones["avanzado"].winfo_children() if isinstance(w, tk.Label)]
+    assert any("Avanzado" == t for t in textos) and any("más adelante" in t for t in textos)
+
+
+def test_la_ventana_no_cambia_de_tamano_al_cambiar_de_seccion(ajustes):
+    a = ajustes()
+    a.d.update_idletasks()
+    medida = (a.d.winfo_reqwidth(), a.d.winfo_reqheight())
+    for nombre in ("actualizaciones", "avanzado", "general", "actualizaciones"):
+        a.d.items_lateral[nombre].invocar()
+        a.d.update_idletasks()
+        assert (a.d.winfo_reqwidth(), a.d.winfo_reqheight()) == medida, nombre
+
+
+def test_el_tamano_tampoco_cambia_con_resultados_largos_en_ninguna_seccion(ajustes):
+    from vislumbra import actualizaciones as ac
+
+    a = ajustes()
+    a.d.update_idletasks()
+    medida = (a.d.winfo_reqwidth(), a.d.winfo_reqheight())
+    a.resultado = _resultado(notas_larga=True, ultima="12.34.567")
+    a.d.items_lateral["actualizaciones"].invocar()
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: a.d.btn_descargar.winfo_manager() != "")
+    a.d.items_lateral["general"].invocar()
+    a.d.update_idletasks()
+    assert (a.d.winfo_reqwidth(), a.d.winfo_reqheight()) == medida
+    a.resultado = ac.ErrorActualizacion("Un mensaje de error larguísimo " * 12)
+    a.d.items_lateral["actualizaciones"].invocar()
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: a.llamadas == 2 and a.d.btn_buscar.cget("state") == "normal")
+    a.d.update_idletasks()
+    assert (a.d.winfo_reqwidth(), a.d.winfo_reqheight()) == medida
+
+
+def test_una_busqueda_en_marcha_sigue_aunque_se_cambie_de_seccion(ajustes):
+    import threading
+
+    a = ajustes()
+    a.espera = threading.Event()
+    a.d.items_lateral["actualizaciones"].invocar()
+    a.d.btn_buscar.invocar()
+    a.d.items_lateral["general"].invocar()
+    a.espera.set()
+    assert a.esperar(lambda: a.d.btn_descargar.winfo_manager() != "")  # el resultado llega aunque no se esté viendo
+    a.d.items_lateral["actualizaciones"].invocar()
+    assert "1.2.0" in a.d.lbl_estado.cget("text")

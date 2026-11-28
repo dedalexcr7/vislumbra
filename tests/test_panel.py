@@ -705,7 +705,7 @@ def test_el_panel_tiene_un_engranaje_abajo_a_la_derecha_que_abre_ajustes(montaje
     assert est is estado and al_cambiar == ctl.persistir
     assert kw["version"] == __import__("vislumbra").__version__ and kw["ultimo"]() is None
     kw["al_resultado"]("algo")  # sin ``recordar_actualizacion`` en el controlador no pasa nada
-    kw["abrir_atajos"] is not None
+    assert kw["abrir_atajos"] == p.abrir_atajos and kw["abrir_programas"] == p.abrir_programas
 
 
 def test_ajustes_usa_lo_que_ofrece_el_controlador(montaje):
