@@ -125,3 +125,83 @@ def test_limitar_al_area_mueve_la_ventana_lo_justo():
 
 def test_menus_oscuros_devuelve_un_booleano_y_no_falla():
     assert isinstance(sistema.menus_oscuros(), bool)
+
+
+# --- La ventana en la barra de tareas, minimizar y primer plano (ventanas reales, pero invisibles: alfa 0) ----------
+@pytest.fixture
+def ventana_real(raiz_tk):
+    import tkinter as tk
+
+    v = tk.Toplevel(raiz_tk)
+    v.overrideredirect(True)  # como el panel: sin barra de título
+    v.attributes("-alpha", 0.0)  # real pero invisible: la prueba no parpadea en la pantalla
+    v.geometry("200x100+40+40")
+    v.withdraw()
+    yield v
+    v.destroy()
+
+
+def estilo_extendido(v):
+    import ctypes
+
+    f = ctypes.WinDLL("user32").GetWindowLongW
+    f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    f.restype = ctypes.c_long
+    return f(ctypes.c_void_p(int(v.wm_frame(), 16)), -20) & 0xFFFFFFFF
+
+
+def actualizar(raiz_tk, veces=5):
+    for _ in range(veces):
+        raiz_tk.update()
+
+
+def test_poner_en_barra_de_tareas_cambia_el_estilo_de_la_ventana(ventana_real):
+    assert not estilo_extendido(ventana_real) & 0x40000  # una ventana sin borde no es «ventana de aplicación»: sin botón en la barra
+    assert sistema.poner_en_barra_de_tareas(ventana_real) is True
+    despues = estilo_extendido(ventana_real)
+    assert despues & 0x40000 and not despues & 0x80  # ahora es una ventana normal de la barra de tareas
+    assert sistema.poner_en_barra_de_tareas(ventana_real) is True  # se puede repetir
+
+
+def test_minimizar_y_restaurar_con_ventana_sin_borde(ventana_real, raiz_tk):
+    sistema.poner_en_barra_de_tareas(ventana_real)
+    ventana_real.deiconify()
+    actualizar(raiz_tk)
+    assert not sistema.esta_minimizada(ventana_real)
+    assert sistema.restaurar(ventana_real) is False  # no estaba minimizada: no hace nada
+    assert sistema.minimizar(ventana_real) is True
+    actualizar(raiz_tk)
+    assert sistema.esta_minimizada(ventana_real)
+    assert sistema.restaurar(ventana_real) is True
+    actualizar(raiz_tk)
+    assert not sistema.esta_minimizada(ventana_real)
+
+
+def test_una_ventana_oculta_no_esta_minimizada_ni_en_primer_plano(ventana_real):
+    assert not sistema.esta_minimizada(ventana_real) and not sistema.es_primer_plano(ventana_real)
+
+
+def test_traer_al_frente_no_la_deja_siempre_encima(ventana_real, raiz_tk):
+    import time
+
+    sistema.poner_en_barra_de_tareas(ventana_real)
+    ventana_real.deiconify()
+    assert sistema.traer_al_frente(ventana_real) is True
+    fin = time.time() + 1.0
+    while time.time() < fin:
+        raiz_tk.update()
+        time.sleep(0.02)
+    assert not estilo_extendido(ventana_real) & 0x8  # WS_EX_TOPMOST quitado: solo se sube una vez y vuelve a su sitio
+    assert not ventana_real.attributes("-topmost")
+
+
+@pytest.mark.parametrize("funcion", ["poner_en_barra_de_tareas", "minimizar", "restaurar", "esta_minimizada", "es_primer_plano", "traer_al_frente"])
+def test_con_algo_que_no_es_una_ventana_no_fallan(funcion):
+    assert getattr(sistema, funcion)(None) is False
+    assert getattr(sistema, funcion)(object()) is False
+
+
+def test_el_identificador_de_aplicacion_se_puede_poner():
+    assert sistema.id_de_aplicacion("Vislumbra.Prueba") is True
+    assert sistema.id_de_aplicacion("") is False
+    sistema.id_de_aplicacion()  # deja el normal

@@ -146,6 +146,109 @@ def limitar_al_area(x: int, y: int, ancho: int, alto: int, area: tuple[int, int,
     return max(izq, min(x, der - ancho)), max(arriba, min(y, abajo - alto))
 
 
+# --- La ventana en la barra de tareas, minimizar y primer plano (fase 9) ---------------------------------------------
+_GWL_EXSTYLE = -20
+_WS_EX_APPWINDOW, _WS_EX_TOOLWINDOW = 0x00040000, 0x00000080
+_SW_MINIMIZE, _SW_RESTORE = 6, 9
+_user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.GetWindowLongW.restype = ctypes.c_long
+_user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+_user32.SetWindowLongW.restype = ctypes.c_long
+_user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.ShowWindow.restype = wintypes.BOOL
+_user32.IsIconic.argtypes = [wintypes.HWND]
+_user32.IsIconic.restype = wintypes.BOOL
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+_user32.SetForegroundWindow.restype = wintypes.BOOL
+
+
+def _manejador(ventana) -> int | None:
+    """El manejador de Windows del marco de una ventana de Tk (con o sin borde), o ``None`` si no es una ventana válida."""
+    try:
+        return int(ventana.wm_frame(), 16) or None
+    except Exception:  # noqa: BLE001 - TclError, AttributeError, ValueError…: no es una ventana utilizable
+        return None
+
+
+def poner_en_barra_de_tareas(ventana) -> bool:
+    """Hace que una ventana de Tk **sin borde** tenga botón en la barra de tareas (y salga con Alt+Tab).
+
+    Tk la marca como «ventana de herramientas» (sin botón); aquí se cambia a «ventana de aplicación». Hay que hacerlo con la
+    ventana **oculta** (antes de ``deiconify``) para que la barra de tareas lo recoja. Solo cambia el aspecto de la ventana.
+    """
+    h = _manejador(ventana)
+    if h is None:
+        return False
+    estilo = _user32.GetWindowLongW(h, _GWL_EXSTYLE)
+    _user32.SetWindowLongW(h, _GWL_EXSTYLE, (estilo & ~_WS_EX_TOOLWINDOW) | _WS_EX_APPWINDOW)
+    return True
+
+
+def minimizar(ventana) -> bool:
+    """Minimiza la ventana (sigue en la barra de tareas; un clic en su botón la restaura)."""
+    h = _manejador(ventana)
+    if h is None:
+        return False
+    _user32.ShowWindow(h, _SW_MINIMIZE)
+    return True
+
+
+def restaurar(ventana) -> bool:
+    """Si está minimizada, la restaura y devuelve ``True``; si no, no hace nada y devuelve ``False``."""
+    h = _manejador(ventana)
+    if h is None or not _user32.IsIconic(h):
+        return False
+    _user32.ShowWindow(h, _SW_RESTORE)
+    return True
+
+
+def esta_minimizada(ventana) -> bool:
+    h = _manejador(ventana)
+    return h is not None and bool(_user32.IsIconic(h))
+
+
+def es_primer_plano(ventana) -> bool:
+    """¿Es la ventana con la que se está trabajando ahora?"""
+    h = _manejador(ventana)
+    return h is not None and (_user32.GetForegroundWindow() or 0) == h
+
+
+def traer_al_frente(ventana) -> bool:
+    """Pone la ventana delante de las demás **una vez** (sin dejarla siempre encima): se sube como «siempre encima» y a los
+    150 ms vuelve a ser una ventana normal, así que otra aplicación puede taparla después."""
+    h = _manejador(ventana)
+    if h is None:
+        return False
+    try:
+        ventana.attributes("-topmost", True)
+        ventana.lift()
+        _user32.SetForegroundWindow(h)
+        ventana.focus_force()
+        ventana.after(150, lambda: _quitar_siempre_encima(ventana))
+    except Exception:  # noqa: BLE001 - nunca debe impedir mostrar el panel
+        return False
+    return True
+
+
+def _quitar_siempre_encima(ventana) -> None:
+    try:
+        ventana.attributes("-topmost", False)
+    except Exception:  # noqa: BLE001 - la ventana pudo cerrarse mientras tanto
+        pass
+
+
+def id_de_aplicacion(identificador: str = "Vislumbra.Panel") -> bool:
+    """Le da al proceso un identificador propio para la barra de tareas (agrupa y muestra bien el icono, también con Python)."""
+    try:
+        shell = ctypes.WinDLL("shell32")
+        shell.SetCurrentProcessExplicitAppUserModelID.argtypes = [wintypes.LPCWSTR]
+        shell.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
+        return bool(identificador) and shell.SetCurrentProcessExplicitAppUserModelID(identificador) == 0
+    except (OSError, AttributeError):
+        return False
+
+
 def redondear_ventana(ventana, borde: str | None = None) -> bool:
     """Pide a Windows 11 esquinas redondeadas (y el color del borde ``#rrggbb``) para una ventana de Tk sin barra.
 
