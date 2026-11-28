@@ -132,15 +132,15 @@ def test_si_falla_la_copia_de_los_archivos_nuevos_se_restaura_la_anterior(e, mon
     original = ac._copiar_archivo
     n = []
 
-    def falla_a_la_segunda(origen, destino, **kw):
+    def falla_en_el_ultimo(origen, destino, **kw):
         n.append(1)
-        if Path(origen).name == "base.bin" and Path(origen).parent.parent == e.nueva:
+        if Path(origen).name == "vislumbra-cli.exe" and Path(origen).parent == e.nueva:  # el último que se copia: ya hay casi todo cambiado
             raise PermissionError("bloqueado por otro programa")
         return original(origen, destino, **kw)
 
-    monkeypatch.setattr(ac, "_copiar_archivo", falla_a_la_segunda)
+    monkeypatch.setattr(ac, "_copiar_archivo", falla_en_el_ultimo)
     assert e.ejecutar(reintentos=2) == ac.RESTAURADO
-    assert e.contenido() == ANTIGUA
+    assert e.contenido() == ANTIGUA  # lo ya cambiado vuelve y lo ya añadido se va
     assert e.lanzados[-1][3] == ANTIGUA["Vislumbra.exe"]
 
 
