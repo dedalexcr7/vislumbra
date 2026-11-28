@@ -92,6 +92,9 @@ vislumbra/
 │  ├─ bitacora.py     (fase 6) registro de errores en %APPDATA% cuando no hay consola
 │  ├─ energia.py      (I-14) ventana oculta que avisa de suspender, reanudar, bloqueo de sesión y cambios de pantalla
 │  ├─ actualizaciones.py (fase 7) comprobar versiones nuevas en las releases de GitHub (única conexión de la app)
+│  ├─ paquete.py      (fase 8) descargar, verificar (SHA-256, zip seguro) y descomprimir la versión nueva
+│  ├─ actualizador.py (fase 8) el ayudante que reemplaza los archivos (se empaqueta como Actualizador.exe)
+│  ├─ instalacion.py  (fase 8) dónde está instalada la app y si puede actualizarse sola ahí
 │  └─ watcher.py      perfil automático por proceso (fase 4)
 ├─ assets/            (fase 2) logo e iconos
 ├─ herramientas/      (fase 2) generar_iconos.py; (fase 6) lanzador.py, vislumbra.spec, compilar.py, probar_exe.py
@@ -123,6 +126,8 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
   - «Iniciar con Windows» ya apunta al `.exe` (casilla opcional, sin registro); se prueba con el `.exe` real. Firma, instalador y release quedan fuera.
 
 - **Fase 7 – Ajustes y actualizaciones, versión 1.1.5** (**implementada y publicada en la 1.1.5**, pendiente de que el autor la pruebe a fondo; plan: `docs/plan-fase-7.md`): engranaje en el panel y ventana de Ajustes con **Actualizaciones** (buscar, descargar, novedades y casilla «Buscar al abrir la app», desmarcada por defecto) y **Atajos** (el botón sale del panel). Primer acceso a la red de la app, aprobado por el autor y acotado a las releases de GitHub. **Queda para la siguiente versión:** la sección «General» de Ajustes (Iniciar con Windows y demás), el icono en la barra de tareas y desconectar pantallas.
+
+- **Fase 8 – Actualización automática** (**implementada, sin publicar; saldrá en la 1.2.0**; plan aprobado: `docs/plan-fase-8.md`): «Actualizar ahora» descarga la versión nueva (solo de las releases del repositorio, con comprobación del SHA-256 de GitHub, del propietario, de la versión y del zip), cierra la app y un ayudante (`Actualizador.exe`, tercer ejecutable) reemplaza los archivos con copia de seguridad y vuelta atrás si la nueva no arranca, conservando `%APPDATA%\Vislumbra`. También: punto de aviso en el engranaje y entrada en la bandeja cuando hay versión nueva, y aviso «se actualizó de X a Y» al arrancar. **Pendiente:** que el autor la pruebe de punta a punta (hacen falta dos releases: la 1.2.0, que se instala a mano, y una posterior).
 
 ## Ideas (sin planificar)
 Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.

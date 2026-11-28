@@ -1,6 +1,6 @@
 # Plan de la fase 8 · Actualización automática (descargar y reemplazar)
 
-Estado: **propuesto, pendiente de OK del autor.** Nada de esto está implementado. Pedido del autor: que «Descargar» deje de mandar a la página y que la app **descargue la versión nueva y reemplace sus propios archivos, conservando lo que se creó o cambió** (perfiles, ajustes, atajos, programas).
+Estado: **aprobado por el autor (D1 sí; D2 solo por clic; D3 hash de GitHub + comprobaciones; D4 versión 1.2.0) e implementado, sin publicar.** Pedido del autor: que «Descargar» deje de mandar a la página y que la app **descargue la versión nueva y reemplace sus propios archivos, conservando lo que se creó o cambió** (perfiles, ajustes, atajos, programas).
 
 Esto **amplía lo aprobado en la fase 7** (allí «descargar e instalar solos» quedó fuera por firma e integridad) y hace que la app **ejecute código descargado**. La regla del proyecto exige OK explícito antes de tocar el sistema; este plan dice qué se pide aprobar y qué riesgo **no** desaparece.
 
