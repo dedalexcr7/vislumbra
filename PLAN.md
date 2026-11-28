@@ -145,7 +145,11 @@ Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por é
   - **API:** a investigar cuál usa Windows por debajo (`SetDisplayConfig` o `ChangeDisplaySettingsEx`) y probarlo sin riesgo; no está verificado.
   - **Seguridad (regla del proyecto: «cambios del sistema, preguntar»):** nunca permitir desconectar la última pantalla activa; guardar la disposición anterior (posición y modo de cada monitor) para poder restaurarla; confirmación con cuenta atrás que revierta sola si el usuario no la acepta; vía de recuperación aunque la app falle (atajo de emergencia y `--reset`/orden de CLI que reconecten todo).
   - **Interacción con la app:** un monitor desconectado desaparece de la lista; los perfiles fijos por monitor, la vigilancia de la rampa y los programas por monitor deben tolerarlo y recuperarlo al reconectar. Se solapa con la incidencia I-14 (cambios de pantalla); conviene resolverla antes.
-  - **A decidir:** si al salir de la app se reconectan las pantallas; dónde va en la interfaz (por monitor, junto a su selector; o en Ajustes); si se añade también el atajo de apagar la señal de todas las pantallas (opción «A»).
+  - **Interfaz (decidida por el autor):** una **casilla en la pestaña de cada monitor** del panel (las pestañas «Monitor N» que ya existen), marcada si el monitor está activo; desmarcarla lo desconecta y marcarla lo reconecta. Es la forma sencilla de controlar cómo se ve cada pantalla y si se usa, sin salir del panel.
+    - Si queda **un solo monitor activo**, su casilla se **oscurece y no se puede desmarcar** (nunca se queda el equipo sin pantalla).
+    - Con **un solo monitor conectado**, ni las pestañas ni las casillas aparecen (como hoy las pestañas).
+    - Un monitor desconectado debe **seguir apareciendo** como pestaña (atenuada, sin deslizadores) para poder volver a marcarlo; hoy la lista se construye con los monitores activos y habrá que mantener también los desconectados.
+  - **A decidir:** si al salir de la app se reconectan las pantallas; si se añade también el atajo de apagar la señal de todas las pantallas (opción «A»); qué ocurre al desconectar el monitor principal (a comprobar cómo lo resuelve Windows).
 
 ## Riesgos conocidos
 - Windows ignora rampas muy alejadas de la lineal; el efecto puede ser más suave que en RivaTuner antiguo. Esto se mide en la primera sesión de test antes de pasar a la fase 5.
