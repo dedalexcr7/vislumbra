@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # -*- mode: python ; coding: utf-8 -*-
-"""Receta de PyInstaller: ``dist\\Vislumbra\\`` con dos ejecutables que comparten ``_internal\\``.
+"""Receta de PyInstaller: ``dist\\Vislumbra\\`` con dos ejecutables que comparten ``_internal\\`` y, aparte, el ayudante.
 
 - ``Vislumbra.exe``: sin consola (doble clic, «Iniciar con Windows»).
 - ``vislumbra-cli.exe``: con consola (``--list``, ``--reset``, ``--perfil``, ``--help``).
+- ``dist\\Actualizador.exe``: el ayudante de las actualizaciones, **de un solo archivo** y sin consola (``compilar.py`` lo
+  copia a ``dist\\Vislumbra\\``). La app lo copia a ``%TEMP%`` y lo lanza desde allí al actualizarse.
 
 No se lanza a mano: ``python herramientas/compilar.py``. Las rutas salen de ``SPECPATH``, así que
 no hay rutas del equipo en el archivo.
@@ -26,13 +28,13 @@ DATOS = [(str(RAIZ / "assets" / "iconos"), "assets/iconos")]  # único recurso q
 EXCLUIR = ["pytest", "keyboard", "_pytest"]
 
 
-def _version_info() -> VSVersionInfo:
+def _version_info(descripcion: str = "Vislumbra: brillo, contraste, gamma y color de la pantalla", interno: str = "Vislumbra") -> VSVersionInfo:
     """Propiedades del archivo en el Explorador. Sin copyright hasta que el autor decida el nombre (plan, D6)."""
     numeros = tuple((int(n) for n in __version__.split(".")[:3])) + (0,) * (4 - len(__version__.split(".")[:3]))
     cadenas = [
-        ("FileDescription", "Vislumbra: brillo, contraste, gamma y color de la pantalla"),
+        ("FileDescription", descripcion),
         ("FileVersion", __version__),
-        ("InternalName", "Vislumbra"),
+        ("InternalName", interno),
         ("ProductName", "Vislumbra"),
         ("ProductVersion", __version__),
     ]
@@ -64,4 +66,14 @@ MERGE((a_app, "Vislumbra", "Vislumbra"), (a_cli, "vislumbra-cli", "vislumbra-cli
 exe_app, exe_cli = _exe(a_app, "Vislumbra", False), _exe(a_cli, "vislumbra-cli", True)
 COLLECT(  # noqa: F821
     exe_app, a_app.binaries, a_app.datas, exe_cli, a_cli.binaries, a_cli.datas, name="Vislumbra",
+)
+
+# El ayudante: un solo archivo, sin consola y sin nada de la interfaz (solo biblioteca estándar).
+a_act = Analysis(  # noqa: F821
+    [str(RAIZ / "herramientas" / "lanzador_actualizador.py")], pathex=[str(RAIZ)], datas=[], noarchive=False,
+    excludes=[*EXCLUIR, "tkinter", "_tkinter", "PIL", "pystray", "unittest", "pydoc", "doctest", "test"],
+)
+EXE(  # noqa: F821
+    PYZ(a_act.pure), a_act.scripts, a_act.binaries, a_act.datas, [], name="Actualizador", console=False, icon=str(ICONO),  # noqa: F821
+    version=_version_info("Actualizador de Vislumbra: reemplaza los archivos de la app por los de la versión nueva", "Actualizador"),
 )

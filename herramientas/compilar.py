@@ -23,7 +23,7 @@ ESPECIFICACION = RAIZ / "herramientas" / "vislumbra.spec"
 DIST = RAIZ / "dist"
 BUILD = RAIZ / "build"
 SALIDA = DIST / "Vislumbra"
-ESPERADOS = ("Vislumbra.exe", "vislumbra-cli.exe", "_internal/assets/iconos/glifo-64.png")
+ESPERADOS = ("Vislumbra.exe", "vislumbra-cli.exe", "Actualizador.exe", "_internal/assets/iconos/glifo-64.png")
 
 
 def _mb(ruta: Path) -> float:
@@ -33,7 +33,11 @@ def _mb(ruta: Path) -> float:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Compila Vislumbra con PyInstaller.")
     p.add_argument("--limpiar", action="store_true", help="borra build\\ y dist\\ antes de compilar")
+    p.add_argument("--dist", type=Path, default=DIST, help="carpeta de salida (por defecto dist\\); útil si hay una app abierta desde dist\\")
+    p.add_argument("--work", type=Path, default=BUILD, help="carpeta de trabajo de PyInstaller (por defecto build\\)")
     a = p.parse_args(argv)
+    dist, work = a.dist.resolve(), a.work.resolve()
+    salida = dist / "Vislumbra"
 
     try:
         import PyInstaller  # noqa: F401
@@ -41,18 +45,21 @@ def main(argv: list[str] | None = None) -> int:
         print("Falta PyInstaller: pip install -r requirements-build.txt", file=sys.stderr)
         return 2
     if a.limpiar:
-        for carpeta in (BUILD, DIST):
+        for carpeta in (work, dist):
             shutil.rmtree(carpeta, ignore_errors=True)
-    orden = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--distpath", str(DIST),
-             "--workpath", str(BUILD), str(ESPECIFICACION)]
+    orden = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--distpath", str(dist),
+             "--workpath", str(work), str(ESPECIFICACION)]
     if subprocess.run(orden, cwd=RAIZ).returncode != 0:
         print("La compilación falló.", file=sys.stderr)
         return 1
-    faltan = [e for e in ESPERADOS if not (SALIDA / e).exists()]
+    ayudante = dist / "Actualizador.exe"  # sale aparte (un solo archivo): va dentro de la carpeta que se reparte
+    if ayudante.is_file():
+        shutil.move(str(ayudante), str(salida / "Actualizador.exe"))
+    faltan = [e for e in ESPERADOS if not (salida / e).exists()]
     if faltan:
         print("Falta en la salida: " + ", ".join(faltan), file=sys.stderr)
         return 1
-    print(f"\nListo: {SALIDA} ({_mb(SALIDA):.1f} MB). Siguiente: python herramientas/probar_exe.py")
+    print(f"\nListo: {salida} ({_mb(salida):.1f} MB). Siguiente: python herramientas/probar_exe.py {salida}")
     return 0
 
 

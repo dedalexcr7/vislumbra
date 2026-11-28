@@ -12,7 +12,7 @@ Comprobaciones, por orden:
    ser exactamente el anunciado y el **SHA-256** debe coincidir con el que GitHub da para el archivo.
 3. Zip: rutas solo relativas dentro de ``Vislumbra/`` (sin ``..``, rutas absolutas, unidades, ``\\``, nombres
    reservados de Windows, enlaces ni cifrado), tamaño descomprimido acotado, CRC correcto, sin nombres repetidos y con
-   ``Vislumbra.exe``, ``vislumbra-cli.exe`` (que empiecen por «MZ») y ``_internal/``.
+   ``Vislumbra.exe``, ``vislumbra-cli.exe``, ``Actualizador.exe`` (que empiecen por «MZ») y ``_internal/``.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ DESCOMPRIMIDO_MAX = 400 * 1024 * 1024
 TIEMPO_INACTIVIDAD = 30.0  # segundos sin recibir nada
 TROZO = 64 * 1024
 CARPETA_RAIZ = "Vislumbra"
-EJECUTABLES = ("Vislumbra.exe", "vislumbra-cli.exe")
+EJECUTABLES = ("Vislumbra.exe", "vislumbra-cli.exe", "Actualizador.exe")  # el ayudante debe viajar siempre: sin él, la siguiente actualización sería a mano
 ANFITRIONES = frozenset({"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"})
 RESERVADOS = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))})
 

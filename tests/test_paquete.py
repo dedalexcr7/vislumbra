@@ -29,6 +29,7 @@ ALEATORIO = __import__("random").Random(1).randbytes(60_000)  # no se comprime: 
 BUENO = {
     "Vislumbra/Vislumbra.exe": b"MZ" + b"\x00" * 100,
     "Vislumbra/vislumbra-cli.exe": b"MZ" + b"\x00" * 100,
+    "Vislumbra/Actualizador.exe": b"MZ" + b"\x00" * 100,
     "Vislumbra/_internal/base.bin": b"datos",
     "Vislumbra/_internal/sub/otro.bin": b"mas datos",
     "Vislumbra/LEEME.txt": b"hola",
@@ -57,7 +58,7 @@ def test_un_zip_con_rutas_peligrosas_se_rechaza(tmp_path, nombre_malo):
 
 
 def test_un_zip_sin_los_ejecutables_o_sin_internal_se_rechaza(tmp_path):
-    for quitar in ("Vislumbra/Vislumbra.exe", "Vislumbra/vislumbra-cli.exe"):
+    for quitar in ("Vislumbra/Vislumbra.exe", "Vislumbra/vislumbra-cli.exe", "Vislumbra/Actualizador.exe"):
         malo = {k: v for k, v in BUENO.items() if k != quitar}
         with pytest.raises(pq.ErrorPaquete, match="falta"):
             pq.verificar_zip(guarda(tmp_path, zip_bytes(malo)))

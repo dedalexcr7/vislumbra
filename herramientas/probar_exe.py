@@ -86,11 +86,28 @@ def probar_sin_consola(carpeta: Path, appdata: Path) -> list[str]:
     return fallos
 
 
+def probar_actualizador(carpeta: Path, appdata: Path) -> list[str]:
+    """``Actualizador.exe`` (sin consola) con argumentos inválidos y con una carpeta de instalación vacía: no debe tocar nada."""
+    fallos = []
+    exe = carpeta / "Actualizador.exe"
+    r = _ejecutar(exe, [], appdata)
+    if r.returncode != 2:
+        fallos.append(f"Actualizador.exe sin argumentos: código {r.returncode} (esperado 2)")
+    vacia, registro = appdata / "instalacion-vacia", appdata / "actualizador.log"
+    vacia.mkdir(exist_ok=True)
+    r = _ejecutar(exe, ["--pid", "0", "--instalacion", str(vacia), "--nueva", str(vacia / "no"), "--exe", "Vislumbra.exe", "--registro", str(registro)], appdata)
+    texto = registro.read_text(encoding="utf-8") if registro.exists() else ""
+    if r.returncode != 2 or "Actualizador:" not in texto:
+        fallos.append(f"Actualizador.exe con una instalación vacía: código {r.returncode} (esperado 2), registro: {texto.strip()[:200]!r}")
+    print(("  OK  " if not fallos else "  MAL ") + "Actualizador.exe: sin argumentos → 2; instalación vacía → 2 y lo anota en el registro")
+    return fallos
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Prueba de humo de los ejecutables (no toca la pantalla).")
     p.add_argument("carpeta", nargs="?", type=Path, default=RAIZ / "dist" / "Vislumbra")
     carpeta = p.parse_args(argv).carpeta.resolve()
-    faltan = [n for n in ("Vislumbra.exe", "vislumbra-cli.exe") if not (carpeta / n).is_file()]
+    faltan = [n for n in ("Vislumbra.exe", "vislumbra-cli.exe", "Actualizador.exe") if not (carpeta / n).is_file()]
     if faltan:
         print(f"Faltan en {carpeta}: {', '.join(faltan)}. ¿Compilaste con herramientas/compilar.py?", file=sys.stderr)
         return 2
@@ -100,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         fallos = probar_cli(carpeta, appdata)
         print("Sin consola:")
         fallos += probar_sin_consola(carpeta, appdata)
+        print("Actualizador:")
+        fallos += probar_actualizador(carpeta, appdata)
     if fallos:
         print("\nFALLOS:\n- " + "\n- ".join(fallos), file=sys.stderr)
         return 1
