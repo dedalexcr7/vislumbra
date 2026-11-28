@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · publicación (1.2.2)
+- **Hecho:** release **v1.2.2** con `Vislumbra-1.2.2-windows-x64.zip` (29.9 MB; SHA-256 `c87cf7a4…028d`, completo en las notas): el panel como aplicación más de la barra de tareas (botón, minimizar, ya no «siempre encima», se trae al frente según esté tapado) y la búsqueda al abrir a los 3 s con «Buscando actualizaciones…». README y plan al día.
+- **Para qué:** el autor quiere probar «Actualizar ahora» de punta a punta desde la 1.2.0 (o la 1.2.1) con una versión que además cambia cosas visibles.
+- **Verificado por ejecución:** `pytest -q` 1153 en verde y 6 saltadas; compilación y `probar_exe.py` en verde; `--version` 1.2.2; zip extraído en carpeta con tildes y aceptado por el verificador de `paquete.py`; historial y zip revisados; descarga anónima con la misma huella; desde una 1.2.0 y una 1.2.1 la comprobación real da «nueva 1.2.2» con paquete.
+- **Siguiente:** el autor actualiza con el botón y cuenta qué ve; mirar `vislumbra.log` si algo falla.
+
 ## 2026-11-28 · creación (el panel como una aplicación más de la barra de tareas)
 - **Pedido del autor:** que la app se reconozca en la barra de tareas y funcione como una app normal (tipo Brave o Discord) pero solo como panel, con la posibilidad de minimizar, y que **si hay otra aplicación en primer plano el panel pase a segundo plano** (antes era «siempre encima»). Es la idea ya decidida en `PLAN.md` («Icono en la barra de tareas mientras el panel está desplegado»), más lo de dejar de ser «siempre encima».
 - **Comprobado antes de implementar (barra de tareas real, por UI Automation):** una ventana de Tk sin borde **sin** el estilo de aplicación no tiene botón (como hoy); **con** `WS_EX_APPWINDOW` aparece, minimizada sigue y oculta con `withdraw` desaparece.

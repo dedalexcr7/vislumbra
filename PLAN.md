@@ -132,7 +132,7 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
 ## Ideas (sin planificar)
 Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
 
-- **Icono en la barra de tareas mientras el panel está desplegado** (**hecho, sin publicar**; decidido por el autor; además el panel ya no es «siempre encima»):
+- **Icono en la barra de tareas mientras el panel está desplegado** (**hecho y publicado en la 1.2.2**; decidido por el autor; además el panel ya no es «siempre encima»):
   - Con el panel abierto, la app aparece como una aplicación más en la barra de tareas, con botón de minimizar.
   - **Minimizar** deja la app en la barra de tareas (no la manda a la bandeja).
   - **Cerrar el panel** la manda a los iconos ocultos de la bandeja, y el icono de la barra de tareas desaparece.
