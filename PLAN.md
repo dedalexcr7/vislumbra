@@ -152,7 +152,8 @@ Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por é
     - Un monitor desconectado debe **seguir apareciendo** como pestaña (atenuada, sin deslizadores) para poder volver a marcarlo; hoy la lista se construye con los monitores activos y habrá que mantener también los desconectados.
   - **Motivo (multiuso de pantallas):** decidir qué monitores se usan en cada momento junto a su perfil; por ejemplo, dejar solo el del juego encendido y volver a sumar el resto al terminar, sin salir del panel.
   - **Al cerrar la app (decidido por el autor):** todo vuelve a la normalidad, es decir, se reconectan las pantallas y se restaura la disposición guardada. Que Windows reagrupe las ventanas al desconectar y reconectar no es un problema (ya lo hace él). Si la app muere sin poder restaurar, siguen valiendo el atajo de emergencia y la orden de CLI.
-  - **A decidir:** si se añade también el atajo de apagar la señal de todas las pantallas (opción «A»); qué ocurre al desconectar el monitor principal (a comprobar cómo lo resuelve Windows).
+  - **Descartado por el autor:** el atajo de apagar la señal de todas las pantallas (opción «A»); no gusta cómo funciona.
+  - **Para la sesión de test (solo anotado, sin probar):** qué hace Windows al desconectar el monitor principal (qué monitor pasa a serlo y si las demás pantallas quedan como estaban); la app no debe encender ni apagar nada por su cuenta, solo lo marcado en las casillas.
 
 ## Riesgos conocidos
 - Windows ignora rampas muy alejadas de la lineal; el efecto puede ser más suave que en RivaTuner antiguo. Esto se mide en la primera sesión de test antes de pasar a la fase 5.
