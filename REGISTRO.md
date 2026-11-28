@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · creación («Programas…» sale del panel)
+- **Pedido del autor:** quitar «Programas…» del panel principal, ya que está en Ajustes → General.
+- **Hecho:** se quita el botón del panel (`btn_programas`); `Panel.abrir_programas` se queda porque lo usan Ajustes y la bandeja («Programas…» sigue en el menú de la bandeja). README al día.
+- **Verificado por ejecución:** `pytest -q` de `test_panel.py`, `test_app.py` y `test_dialogos.py`: 206 en verde (el test del panel ahora comprueba que el botón ya no existe y que `abrir_programas` sigue abriendo el diálogo). Captura del panel: la fila «Borrar · Descartar» queda bien y el tamaño no cambia.
+- **No verificado:** el panel real del autor con el cambio (no se recompiló `dist\`: el autor tiene abierta una compilación anterior y va a probar la actualización desde la 1.1.5 publicada). Sin publicar.
+
 ## 2026-11-28 · creación (Ajustes por secciones, sin publicar)
 - **Pedido del autor:** publicar una versión (la 1.1.5, hecha) para actualizar a mano y probar luego el aviso de versión nueva con la siguiente; y rehacer Ajustes **por secciones con una barra a la izquierda** (General, Actualizaciones y Avanzado), con **Programas y Atajos en General**, dejando sitio para cosas extras más adelante.
 - **Hecho:** `ItemLateral` (entrada de barra lateral: texto a la izquierda, la elegida con fondo y raya de acento) y `DialogoAjustes` rehecho: barra lateral con **General** (botones «Programas…» y «Atajos de teclado…», cada uno con su descripción), **Actualizaciones** (lo de antes: buscar, descargar, casilla y novedades) y **Avanzado** (vacía, con un texto de «más adelante»). Se abre en General (o en la sección que se pida). **Tamaño fijo**: se mide la sección más grande y todas caben, así que cambiar de sección no redimensiona ni mueve la ventana (727 × 607 px a escala 1,25 en las tres). Una búsqueda en marcha sigue aunque se cambie de sección. El panel pasa a Ajustes su `abrir_programas`. La versión va abajo en la barra lateral.

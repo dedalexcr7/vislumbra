@@ -460,8 +460,6 @@ class Panel:
             self.btns[clave].pack(side="right", padx=(px(8), 0))
         self.btns["borrar"].pack(side="left")
         self.btns["descartar"].pack(side="left", padx=(px(8), 0))
-        self.btn_programas = Boton(linea2, "Programas…", self.abrir_programas, relleno=10)
-        self.btn_programas.pack(side="right")
 
         canales = tk.Frame(ed, bg=fondo)
         canales.pack(fill="x", pady=(px(12), 0))
