@@ -141,6 +141,12 @@ Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por é
   - Es la primera vez que la app accedería a la red: debe poder hacerse sin enviar datos personales ni identificadores, y requiere OK explícito (regla de seguridad del proyecto). Sin red, el fallo debe ser silencioso y no bloquear el arranque.
   - Solo avisa y abre la página de descarga; descargar e instalar solos queda fuera (firma, integridad).
 
+- **Desconectar y volver a conectar pantallas** (idea del autor; replica «Desconectar esta pantalla» de Configuración de Windows › Sistema › Pantalla): control por monitor desde Vislumbra, sin pasar por Configuración. Es la opción «B» de la valoración de factibilidad (cambia la configuración de pantallas del sistema, sin drivers ni registro). A decidir y comprobar antes de implementarla:
+  - **API:** a investigar cuál usa Windows por debajo (`SetDisplayConfig` o `ChangeDisplaySettingsEx`) y probarlo sin riesgo; no está verificado.
+  - **Seguridad (regla del proyecto: «cambios del sistema, preguntar»):** nunca permitir desconectar la última pantalla activa; guardar la disposición anterior (posición y modo de cada monitor) para poder restaurarla; confirmación con cuenta atrás que revierta sola si el usuario no la acepta; vía de recuperación aunque la app falle (atajo de emergencia y `--reset`/orden de CLI que reconecten todo).
+  - **Interacción con la app:** un monitor desconectado desaparece de la lista; los perfiles fijos por monitor, la vigilancia de la rampa y los programas por monitor deben tolerarlo y recuperarlo al reconectar. Se solapa con la incidencia I-14 (cambios de pantalla); conviene resolverla antes.
+  - **A decidir:** si al salir de la app se reconectan las pantallas; dónde va en la interfaz (por monitor, junto a su selector; o en Ajustes); si se añade también el atajo de apagar la señal de todas las pantallas (opción «A»).
+
 ## Riesgos conocidos
 - Windows ignora rampas muy alejadas de la lineal; el efecto puede ser más suave que en RivaTuner antiguo. Esto se mide en la primera sesión de test antes de pasar a la fase 5.
 - Algunos monitores externos no aceptan DDC/CI; el brillo por hardware puede no funcionar.
