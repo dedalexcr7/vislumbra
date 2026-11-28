@@ -142,3 +142,21 @@ def test_pulsar_el_selector_con_la_lista_abierta_solo_la_cierra(ventana, monkeyp
     s._abrir(None)
     assert len(aperturas) == 2
     s.destroy()
+
+
+# --- recortar (I-13) -----------------------------------------------------------------------------------
+class FuenteFalsa:
+    """Cada carácter mide 10 px."""
+
+    def measure(self, texto):
+        return 10 * len(texto)
+
+
+def test_recortar_deja_el_texto_si_cabe_y_si_no_lo_acorta_con_puntos_suspensivos():
+    f = FuenteFalsa()
+    assert widgets.recortar(f, "Oscuro", 60) == "Oscuro"
+    assert widgets.recortar(f, "Muy oscuro", 60) == "Muy o…"
+    assert widgets.recortar(f, "Muy oscuro", 70) == "Muy os…"
+    assert widgets.recortar(f, "Muy oscuro", 5) == "…"  # ni uno cabe: queda el recorte mínimo
+    assert widgets.recortar(f, "ab cd", 40) == "ab…"  # sin espacio colgando antes de los puntos
+    assert widgets.recortar(f, "", 10) == ""

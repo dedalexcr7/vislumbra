@@ -12,6 +12,7 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from collections.abc import Callable, Sequence
+from tkinter import font as tkfont
 from typing import Protocol
 
 from . import color, dialogos, escala, procesos, sistema
@@ -21,7 +22,7 @@ from .widgets import (  # noqa: F401  (AVISO, PELIGRO y TEXTO_SUAVE los importa 
     ACENTO, AVISO, AVISO_MARGEN, BORDE_BOTON, BORDE_VENTANA, BOTON, CABECERA, CAMPO, CANAL, DEGRADADO_TEMPERATURA,
     FONDO_VENTANA, FUERTE_BORDE, FUERTE_FONDO, LINEA, MARCA_NEUTRO, OLIVA, PELIGRO, PESTANA, PESTANA_ACTIVA, PISTA, TEXTO,
     TEXTO_SUAVE, VERDE, Boton, Casilla, Tarjeta, TextoMixto, degradado, dibujar_logo, fijar_escala, fuente,
-    nueva_posicion, px, rect_redondeado,
+    nueva_posicion, px, recortar, rect_redondeado,
 )
 
 IDENTIDAD = color.rampa_identidad()
@@ -357,6 +358,11 @@ class Panel:
         self._colocada = False
         self._arrastre_ini: tuple[int, int, int, int] | None = None
         self._t_menu = -1e9  # cuándo se cerró la lista de perfiles por última vez
+        self._pestanas: dict[int, tuple] = {}  # monitor -> (tarjeta, etiqueta del título, etiqueta del perfil)
+        self._estructura_pestanas: tuple = ()  # (número, principal) de cada pestaña creada
+        self._botones_fijos: dict[str, Boton] = {}  # perfil -> botón de la lista de perfiles fijos
+        self._nombres_fijos: tuple[str, ...] | None = None  # perfiles con los que se construyó esa lista
+        self._fuentes: dict[tuple, tkfont.Font] = {}
         fijar_escala(raiz)
         self._construir()
         self.refrescar()
@@ -389,18 +395,24 @@ class Panel:
         # Perfil activo
         cab = tk.Frame(m, bg=FONDO_VENTANA)
         cab.pack(fill="x", pady=sep)
-        tk.Label(cab, text="Perfil activo", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(13)).pack(side="left")
-        self._btn_ico(cab, "‹", lambda: self._cambiar_activo(-1)).pack(side="left", padx=(px(10), 0))
+        self._lbl_perfil_activo = tk.Label(cab, text="Perfil activo", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(13))
+        self._lbl_perfil_activo.pack(side="left")
+        self._btn_prev = self._btn_ico(cab, "‹", lambda: self._cambiar_activo(-1))
+        self._btn_prev.pack(side="left", padx=(px(10), 0))
         caja = tk.Frame(cab, bg=FONDO_VENTANA)
         caja.pack(side="left", padx=(px(8), 0))
         caja.columnconfigure(0, minsize=px(110))
-        self.var_activo = tk.StringVar()
-        self.combo_activo = EtiquetaPerfil(caja, textvariable=self.var_activo, bg=FONDO_VENTANA, fg=TEXTO, font=fuente(14, True), cursor="hand2")
+        self.var_activo = tk.StringVar()  # nombre completo; lo que se ve es ``_texto_activo`` (recortado si es largo)
+        self._texto_activo = tk.StringVar()
+        self.combo_activo = EtiquetaPerfil(caja, textvariable=self._texto_activo, bg=FONDO_VENTANA, fg=TEXTO, font=fuente(14, True), cursor="hand2")
         self.combo_activo.grid(row=0, column=0, sticky="ew")
         self.combo_activo.bind("<Button-1>", self._menu_perfiles)
-        self._btn_ico(cab, "›", lambda: self._cambiar_activo(+1)).pack(side="left", padx=(px(8), 0))
+        self._btn_next = self._btn_ico(cab, "›", lambda: self._cambiar_activo(+1))
+        self._btn_next.pack(side="left", padx=(px(8), 0))
         self.var_on = tk.BooleanVar(value=True)
-        self.btn_on = Boton(cab, "Activo", self._clic_activo, radio=16, punto=VERDE)
+        self.btn_on = Boton(cab, "Desactivado", self._clic_activo, radio=16, punto=VERDE)  # el texto más ancho: se mide para reservar sitio
+        self._ancho_btn_on = self.btn_on._ancho_px
+        self.btn_on.configure(text="Activo")
         self.btn_on.pack(side="right")
 
         # Pestañas de monitor y fila del monitor
@@ -594,6 +606,7 @@ class Panel:
         nombres = e.nombres()
         self.combo_activo.configure(values=nombres)
         self.var_activo.set(e.activo)
+        self._texto_activo.set(recortar(self._fuente(14, True), e.activo, self._ancho_nombre_activo()))
         self.var_on.set(e.activo_on)
         self.var_ab.set(e.ab)
         self._pintar_interruptores()
@@ -613,6 +626,32 @@ class Panel:
         self._mostrar_canales(p.vinculado)
         self._refrescar_ligero()
 
+    # -- nombres de perfil: la ventana no debe cambiar de ancho con ellos (I-13) ------------------------------------
+    def _fuente(self, tam: float, negrita: bool = False) -> tkfont.Font:
+        clave = (tam, negrita)
+        if clave not in self._fuentes:
+            self._fuentes[clave] = tkfont.Font(root=self.raiz, font=fuente(tam, negrita))
+        return self._fuentes[clave]
+
+    def _ancho_nombre_activo(self) -> int:
+        """Píxeles que quedan en la cabecera para el nombre del perfil activo."""
+        otros = (
+            self._lbl_perfil_activo.winfo_reqwidth() + self._btn_prev._ancho_px + self._btn_next._ancho_px
+            + px(10) + px(8) + px(8) + self._ancho_btn_on
+        )
+        return px(self.ANCHO) - 2 - 2 * px(16) - otros - px(16)
+
+    def _ancho_nombre_editando(self) -> int:
+        """Píxeles que quedan en «Editando «…»» junto a los tres botones de la derecha."""
+        botones = sum(self.btns[k]._ancho_px for k in ("guardar", "como", "renombrar")) + 3 * px(8)
+        fijo = self._fuente(13).measure("Editando ") + self._fuente(14, True).measure("«»")
+        return px(self.ANCHO) - 2 - 2 * px(16) - 2 * px(12) - botones - fijo - px(8)
+
+    def _subtitulo_pestana(self, perfil: str, sufijo: str, ancho: int) -> str:
+        f = self._fuente(11)
+        texto = recortar(f, perfil, ancho - f.measure(sufijo)) + sufijo
+        return recortar(f, texto, ancho)  # un programa de nombre muy largo
+
     def _pintar_interruptores(self) -> None:
         on = bool(self.var_on.get())
         self.btn_on.configure(text="Activo" if on else "Desactivado", punto=VERDE if on else MARCA_NEUTRO)
@@ -623,22 +662,35 @@ class Panel:
         fijo = self.var_asignacion.get() == "fijo"
         self.btn_asig["activo"].configure(estilo="normal" if fijo else "activo")
         self.btn_asig["fijo"].configure(estilo="activo" if fijo else "normal")
-        for w in self.marco_fijos.winfo_children():
-            w.destroy()
         if not fijo:
             self.marco_fijos.pack_forget()
             return
-        self.marco_fijos.pack(fill="x", pady=(px(8), 0))
+        nombres = tuple(nombres if nombres is not None else self.estado.nombres())
+        if nombres != self._nombres_fijos:  # solo se recrean los botones si cambia la lista de perfiles (I-13)
+            self._crear_botones_fijos(nombres)
+            self._nombres_fijos = nombres
+        if not self.marco_fijos.winfo_manager():
+            self.marco_fijos.pack(fill="x", pady=(px(8), 0))
+        for nombre, b in self._botones_fijos.items():
+            estilo = "activo" if nombre == self.var_fijo.get() else "chip"
+            if b._estilo != estilo:
+                b.configure(estilo=estilo)
+
+    def _crear_botones_fijos(self, nombres: Sequence[str]) -> None:
+        for w in self.marco_fijos.winfo_children():
+            w.destroy()
+        self._botones_fijos = {}
         disponible = px(self.ANCHO - 2 - 32 - 96)
         fila, usado = None, 0
-        for nombre in nombres if nombres is not None else self.estado.nombres():
+        for nombre in nombres:
             for _ in range(2):
                 if fila is None:
                     fila = tk.Frame(self.marco_fijos, bg=FONDO_VENTANA)
                     fila.pack(fill="x", padx=(px(96), 0), pady=(0, px(6)))
                     usado = 0
+                texto = recortar(self._fuente(12), nombre, disponible - 2 * px(10) - px(6))  # un nombre largo no debe ensanchar la ventana
                 b = Boton(
-                    fila, nombre, lambda n=nombre: self._elegir_fijo(n), estilo="activo" if nombre == self.var_fijo.get() else "chip",
+                    fila, texto, lambda n=nombre: self._elegir_fijo(n), estilo="chip",
                     alto=28, radio=14, tam=12, relleno=10,
                 )
                 if usado and usado + b._ancho_px > disponible:  # no cabe: nueva línea
@@ -647,6 +699,7 @@ class Panel:
                     continue
                 b.pack(side="left", padx=(0, px(6)))
                 usado += b._ancho_px + px(6)
+                self._botones_fijos[nombre] = b
                 break
 
     def _mostrar_canales(self, vinculado: bool) -> None:
@@ -663,7 +716,7 @@ class Panel:
         """Lo que cambia con cada movimiento de un deslizador (rápido)."""
         e = self.estado
         p = e.perfil_editado()
-        self.lbl_editando.configure(text=f"Editando «{p.nombre}»")
+        self.lbl_editando.configure(text=f"Editando «{recortar(self._fuente(14, True), p.nombre, self._ancho_nombre_editando())}»")
         sin = e.sin_guardar(p.nombre)
         if sin:
             self.lbl_sin_guardar.pack(side="left", padx=px(12))
@@ -713,29 +766,51 @@ class Panel:
             self.btn_deshacer.pack_forget()
 
     def _reconstruir_pestanas(self) -> None:
-        for w in self.marco_pestanas.winfo_children():
-            w.destroy()
+        """Pestañas de monitor. Solo se crean de nuevo si cambia la lista de monitores: recrearlas en cada
+        ``refrescar`` encogía la ventana y repintaba todo (I-13). Lo demás se actualiza en su sitio."""
         e = self.estado
         if len(e.monitores) <= 1:
+            for w in self.marco_pestanas.winfo_children():
+                w.destroy()
+            self._pestanas, self._estructura_pestanas = {}, ()
             self.marco_pestanas.pack_forget()
             return
-        self.marco_pestanas.pack(fill="x", pady=(0, px(14)), before=self.bloque_monitor)
-        for i, p in enumerate(e.pestanas()):
+        datos = e.pestanas()
+        estructura = tuple((p.numero, p.principal) for p in datos)
+        if estructura != self._estructura_pestanas:
+            self._crear_pestanas(datos)
+            self._estructura_pestanas = estructura
+        if not self.marco_pestanas.winfo_manager():
+            self.marco_pestanas.pack(fill="x", pady=(0, px(14)), before=self.bloque_monitor)
+        ancho_tarjeta = (px(self.ANCHO) - 2 - 2 * px(16) - (len(datos) - 1) * px(8)) // len(datos)
+        interior = ancho_tarjeta - 2 * px(8) - px(14)  # la etiqueta de Tk mide unos 9 px más que el texto
+        for p in datos:
+            marco, lbl_titulo, lbl_sub = self._pestanas[p.numero]
             elegida = p.numero == e.mirado
             fondo = PESTANA_ACTIVA if elegida else PESTANA
-            marco = Tarjeta(
-                self.marco_pestanas, fondo, ACENTO if elegida else BORDE_BOTON, radio=8, padx=8, pady=7,
-                inset=ACENTO if elegida else None, cursor="hand2",
-            )
+            marco.reconfigurar(fondo, ACENTO if elegida else BORDE_BOTON, ACENTO if elegida else None)
+            sufijo = f" ({p.programa})" if p.programa else f" ({'fijo' if p.fijo else 'activo'})"
+            sub = self._subtitulo_pestana(p.perfil, sufijo, interior)
+            lbl_titulo.configure(bg=fondo)
+            lbl_sub.configure(text=sub, bg=fondo, fg=ACENTO if (p.fijo or p.programa) else TEXTO_SUAVE)
+
+    def _crear_pestanas(self, datos) -> None:
+        for w in self.marco_pestanas.winfo_children():
+            w.destroy()
+        self._pestanas = {}
+        for i, p in enumerate(datos):
+            marco = Tarjeta(self.marco_pestanas, PESTANA, BORDE_BOTON, radio=8, padx=8, pady=7, cursor="hand2")
             self.marco_pestanas.columnconfigure(i, weight=1, uniform="pestana")
             marco.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else px(8), 0))
             titulo = f"Monitor {p.numero}" + (" · principal" if p.principal else "")
-            sub = f"{p.perfil} ({p.programa})" if p.programa else f"{p.perfil} ({'fijo' if p.fijo else 'activo'})"
             marco.bind("<Button-1>", lambda ev, n=p.numero: self._mirar(n))
-            for texto, col, fuente_ in ((titulo, TEXTO, fuente(13, True)), (sub, ACENTO if (p.fijo or p.programa) else TEXTO_SUAVE, fuente(11))):
-                lbl = tk.Label(marco, text=texto, bg=fondo, fg=col, font=fuente_, anchor="w", padx=0, pady=0)
+            etiquetas = []
+            for texto, col, fuente_ in ((titulo, TEXTO, fuente(13, True)), ("", TEXTO_SUAVE, fuente(11))):
+                lbl = tk.Label(marco, text=texto, bg=PESTANA, fg=col, font=fuente_, anchor="w", padx=0, pady=0)
                 lbl.pack(fill="x")
                 lbl.bind("<Button-1>", lambda ev, n=p.numero: self._mirar(n))
+                etiquetas.append(lbl)
+            self._pestanas[p.numero] = (marco, *etiquetas)
 
     # -- acciones ---------------------------------------------------------------------------------------------------------------
     def _aplicar(self, persistir: bool = False) -> None:

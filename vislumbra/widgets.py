@@ -67,6 +67,21 @@ def fuente(tam: float, negrita: bool = False) -> tuple:
     return base + ("bold",) if negrita else base
 
 
+def recortar(fuente_: tkfont.Font, texto: str, max_px: int) -> str:
+    """Acorta ``texto`` con «…» al final hasta que quepa en ``max_px`` píxeles con la fuente dada.
+
+    Los nombres de perfil los elige el usuario (hasta 40 caracteres) y un nombre largo ensanchaba la
+    ventana y la volvía a pintar entera (I-13): lo que se muestra se recorta, el nombre real no cambia.
+    """
+    if fuente_.measure(texto) <= max_px:
+        return texto
+    for k in range(len(texto) - 1, 0, -1):
+        candidato = texto[:k].rstrip() + "…"
+        if fuente_.measure(candidato) <= max_px:
+            return candidato
+    return "…"
+
+
 # --- Utilidades puras --------------------------------------------------------------------------------
 def _rgb(c: str) -> tuple[int, int, int]:
     return int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
@@ -303,6 +318,14 @@ class Tarjeta(tk.Frame):
         self.lienzo.place(x=-px(padx), y=-px(pady), relwidth=1, relheight=1, width=2 * px(padx), height=2 * px(pady))
         tk.Misc.lower(self.lienzo)  # Canvas.lower mueve elementos: aquí hay que bajar el widget
         self.lienzo.bind("<Configure>", lambda e: self._pintar())
+
+    def reconfigurar(self, fondo: str, borde: str, inset: str | None = None) -> None:
+        """Cambia los colores sin recrear la tarjeta (recrearla repinta el panel entero). Los hijos los recolorea quien llama."""
+        if (fondo, borde, inset) == (self.fondo, self.borde, self.inset):
+            return
+        self.fondo, self.borde, self.inset = fondo, borde, inset
+        self.configure(bg=fondo)
+        self._pintar()
 
     def _pintar(self) -> None:
         c = self.lienzo

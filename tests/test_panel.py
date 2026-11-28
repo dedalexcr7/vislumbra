@@ -589,3 +589,106 @@ def test_alternar_preciso_actua_como_la_casilla(montaje):
     assert estado.preciso and p.var_preciso.get() and all(d.preciso for d in p.deslizadores.values())
     p.alternar_preciso()
     assert not estado.preciso and not p.var_preciso.get()
+
+
+# --- Repintado: refrescar no debe recrear lo que no cambia (I-13) ---------------------------------------------
+def pestanas(p):
+    return list(p.marco_pestanas.winfo_children())
+
+
+def test_refrescar_no_recrea_las_pestanas_de_monitor(montaje):
+    p, estado, _, _ = montaje
+    antes = pestanas(p)
+    p.refrescar()
+    assert pestanas(p) == antes
+    p.deslizadores["brillo"]._pedir(5.0)  # primer cambio con «Normal»: crea «Perfil 1» y refresca
+    assert pestanas(p) == antes
+    p._cambiar_activo(+1)
+    p._mirar(3)
+    assert pestanas(p) == antes
+
+
+def test_las_pestanas_actualizadas_en_su_sitio_muestran_el_perfil_y_la_seleccion(montaje):
+    p, estado, _, _ = montaje
+    p.deslizadores["brillo"]._pedir(5.0)
+    subtitulos = [[w.cget("text") for w in t.winfo_children() if isinstance(w, tk.Label)] for t in pestanas(p)]
+    assert [s[1] for s in subtitulos] == ["Perfil 1 (activo)"] * 3
+    p._mirar(3)
+    elegida = [t.borde for t in pestanas(p)]
+    assert elegida[2] == widgets.ACENTO and elegida[0] != widgets.ACENTO
+    assert pestanas(p)[2].fondo == widgets.PESTANA_ACTIVA and pestanas(p)[0].fondo == widgets.PESTANA
+    for t in pestanas(p):  # el fondo de las etiquetas sigue al de su tarjeta
+        assert all(w.cget("bg") == t.fondo for w in t.winfo_children() if isinstance(w, tk.Label))
+
+
+def test_las_pestanas_se_recrean_si_cambia_la_lista_de_monitores(montaje):
+    p, estado, _, _ = montaje
+    antes = pestanas(p)
+    estado.actualizar_monitores(MONS[:2])
+    p.refrescar()
+    despues = pestanas(p)
+    assert len(despues) == 2 and not set(despues) & set(antes)
+    estado.actualizar_monitores(MONS[:1])
+    p.refrescar()
+    assert not visible(p.marco_pestanas)
+    estado.actualizar_monitores(MONS)
+    p.refrescar()
+    assert visible(p.marco_pestanas) and len(pestanas(p)) == 3
+
+
+def test_refrescar_no_recrea_los_botones_de_perfil_fijo_pero_los_reestiliza(montaje):
+    p, estado, _, _ = montaje
+    con_oscuro(p, estado)
+    p._mirar(3)
+    p._clic_asignacion("fijo")
+    botones = [b for fila in p.marco_fijos.winfo_children() for b in fila.winfo_children()]
+    p.refrescar()
+    assert [b for fila in p.marco_fijos.winfo_children() for b in fila.winfo_children()] == botones
+    p._elegir_fijo("Código")
+    ahora = [b for fila in p.marco_fijos.winfo_children() for b in fila.winfo_children()]
+    assert ahora == botones
+    assert [b._estilo for b in ahora] == ["chip", "chip", "activo"]
+    p.preguntar_texto = lambda t, m, i: "Extra"
+    p._guardar_como()
+    assert "Extra" in [b.cget("text") for fila in p.marco_fijos.winfo_children() for b in fila.winfo_children()]
+
+
+# --- La ventana no cambia de ancho con nombres largos (I-13) ---------------------------------------------------
+NOMBRES_LARGOS = ("Muy oscuro", "Perfil para juegos oscuros", "W" * 40, "ñandú " * 6)
+
+
+def ancho_pedido(p):
+    p.raiz.update_idletasks()
+    return p.raiz.winfo_reqwidth()
+
+
+def test_un_nombre_de_perfil_largo_no_ensancha_la_ventana(montaje):
+    p, estado, _, _ = montaje
+    base = ancho_pedido(p)
+    for nombre in NOMBRES_LARGOS:
+        estado.conf.guardar(Perfil(nombre[:40].strip(), color.Ajuste.uniforme(0.0, 5.0, 1.5)))
+        estado.cambiar_activo(nombre[:40].strip())
+        p.refrescar()
+        assert ancho_pedido(p) == base, nombre
+        estado.fijar_monitor(3, nombre[:40].strip())
+        p._mirar(3)
+        assert ancho_pedido(p) == base, nombre
+        p.refrescar()
+        estado.fijar_monitor(3, None)
+    p.var_on.set(False)  # «Desactivado» es el texto más ancho del botón de la cabecera
+    p._alternar_activo()
+    assert ancho_pedido(p) == base
+
+
+def test_el_nombre_recortado_lleva_puntos_suspensivos_y_el_completo_sigue_en_el_estado(montaje):
+    p, estado, _, _ = montaje
+    largo = "W" * 40
+    estado.conf.guardar(Perfil(largo, color.Ajuste.uniforme(0.0, 5.0, 1.5)))
+    estado.cambiar_activo(largo)
+    p.refrescar()
+    titulo = p.lbl_editando.cget("text")
+    assert titulo.startswith("Editando «") and titulo.endswith("…»") and largo not in titulo
+    assert p.var_activo.get() == largo and p._texto_activo.get().endswith("…")
+    estado.cambiar_activo("Oscuro")
+    p.refrescar()
+    assert p.lbl_editando.cget("text") == "Editando «Oscuro»" and p._texto_activo.get() == "Oscuro"
