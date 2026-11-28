@@ -2,6 +2,14 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · creación (el panel aparece ya pintado al volver a mostrarlo)
+- **Aviso del autor:** «al volverla a poner en primer plano como que se renderiza todo desde 0 viendo botones antes que la interfaz».
+- **Medido (fotogramas de un panel real de prueba justo tras `mostrar()`, comparados con el resultado final):** al volver a mostrarlo **desde la bandeja**, el primer fotograma tenía un **3,5 %** de píxeles distintos y, mirándolo, la zona de las **pestañas de monitor aún no estaba pintada y dejaba ver lo que había detrás de la ventana**. Es decir, Tk mostraba la ventana antes de terminar de dibujar su contenido. Desde minimizado la diferencia era ~1 % (la animación de Windows).
+- **Hecho:** `Panel.mostrar()` desde la bandeja pone la ventana a **opacidad 0**, la muestra, deja que Tk pinte **todo** (`update()`) y solo entonces la pone a **opacidad 1**: aparece completa de golpe. Si ya estaba visible (tapada por otra ventana) o minimizada, no pasa por la invisibilidad (no hace falta). `ocultar()` siempre deja la opacidad en 1, por si se oculta a mitad.
+- **Verificado por ejecución:** `pytest -q` 1156 en verde y 6 saltadas (tres pruebas nuevas: la ventana está a 0 mientras Tk pinta y a 1 al terminar, no se toca si ya estaba visible o minimizada, y `ocultar` deja la opacidad normal). **Con capturas reales** (8 intentos, panel de prueba): el primer fotograma tras mostrarlo es **idéntico al final en 7 de 8** y en el otro difiere un 0,05 % (el logo de 16 px de la cabecera); antes quedaba una franja entera sin pintar.
+- **No verificado:** que el autor lo vea fluido en su pantalla y con el `.exe` real (hay una Vislumbra del autor abierta y la instancia única impide probarlo con el `.exe`; en su equipo, con 3 monitores y 125 %, podría tardar más en pintar); que la opacidad no afecte a las esquinas redondeadas (se miró la captura final del panel de prueba: bien, pero solo en este equipo). Sin publicar.
+- **Siguiente:** publicar como 1.2.3 (así el autor, con la 1.2.2 instalada, ve de verdad el aviso de versión nueva al abrir).
+
 ## 2026-11-28 · publicación (1.2.2)
 - **Hecho:** release **v1.2.2** con `Vislumbra-1.2.2-windows-x64.zip` (29.9 MB; SHA-256 `c87cf7a4…028d`, completo en las notas): el panel como aplicación más de la barra de tareas (botón, minimizar, ya no «siempre encima», se trae al frente según esté tapado) y la búsqueda al abrir a los 3 s con «Buscando actualizaciones…». README y plan al día.
 - **Para qué:** el autor quiere probar «Actualizar ahora» de punta a punta desde la 1.2.0 (o la 1.2.1) con una versión que además cambia cosas visibles.

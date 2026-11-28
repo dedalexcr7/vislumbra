@@ -1046,6 +1046,9 @@ class Panel:
     def mostrar(self) -> None:
         """Muestra el panel **delante** (una vez: no queda siempre encima) con su botón en la barra de tareas."""
         r = self.raiz
+        oculta = r.state() == "withdrawn"
+        if oculta:
+            r.attributes("-alpha", 0.0)  # invisible mientras Tk pinta: si no, se ve cómo se va dibujando (y deja ver lo de detrás)
         if sistema.esta_minimizada(r):
             sistema.restaurar(r)
         r.deiconify()
@@ -1060,11 +1063,18 @@ class Panel:
             r.geometry(f"+{x}+{y}")
             sistema.redondear_ventana(r, BORDE_VENTANA)
             self._colocada = True
+        if oculta:
+            try:
+                r.update()  # pinta todo (botones, pestañas, curva…) con la ventana aún invisible
+            except tk.TclError:
+                pass
+            r.attributes("-alpha", 1.0)  # y solo ahora se ve, ya completa
         sistema.traer_al_frente(r)
 
     def ocultar(self) -> None:
         """La ✕: a la bandeja. El botón de la barra de tareas desaparece."""
         self.raiz.withdraw()
+        self.raiz.attributes("-alpha", 1.0)  # por si se oculta mientras se estaba pintando: que no quede invisible para siempre
 
     def minimizar(self) -> None:
         """El botón de minimizar: se queda en la barra de tareas (no va a la bandeja); un clic en su botón la restaura."""

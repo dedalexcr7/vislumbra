@@ -899,3 +899,47 @@ def test_minimizado_el_panel_no_se_recoloca_al_cambiar_de_tamano(barra, monkeypa
 def test_el_panel_lleva_el_icono_de_la_app(montaje):
     p, *_ = montaje
     assert len(p._iconos) >= 1  # para la barra de tareas y Alt+Tab
+
+
+# --- Mostrarlo ya pintado: no se ve cómo se dibuja (el panel aparece completo) ---------------------------------------------------
+def test_al_mostrarlo_desde_la_bandeja_se_pinta_con_la_ventana_invisible_y_se_revela_ya_completa(barra):
+    p, llamadas, ventana = barra
+    alfa_al_pintar = []
+    original = p.raiz.update
+
+    def update_espiado():
+        alfa_al_pintar.append(float(p.raiz.attributes("-alpha")))
+        original()
+
+    p.raiz.update = update_espiado
+    try:
+        assert not p.visible
+        p.mostrar()
+    finally:
+        del p.raiz.update
+    assert alfa_al_pintar and all(a == 0.0 for a in alfa_al_pintar)  # mientras Tk pinta, no se ve nada a medias
+    assert float(p.raiz.attributes("-alpha")) == 1.0 and p.visible  # al terminar, aparece entera
+
+
+def test_si_ya_estaba_visible_no_se_vuelve_a_ocultar_para_pintar(barra):
+    p, llamadas, ventana = barra
+    p.mostrar()
+    alfas = []
+    original = p.raiz.update
+    p.raiz.update = lambda: (alfas.append(float(p.raiz.attributes("-alpha"))), original())
+    try:
+        p.mostrar()  # ya visible (por ejemplo, tapado por otra ventana): solo se trae al frente
+        ventana["minimizada"] = True
+        p.mostrar()  # minimizado: se restaura, sin pasar por la invisibilidad
+    finally:
+        del p.raiz.update
+    assert alfas == [] and float(p.raiz.attributes("-alpha")) == 1.0
+
+
+def test_ocultar_siempre_deja_la_ventana_con_su_opacidad_normal(barra):
+    p, *_ = barra
+    p.mostrar()
+    p.ocultar()
+    p.mostrar()
+    p.ocultar()
+    assert float(p.raiz.attributes("-alpha")) == 1.0
