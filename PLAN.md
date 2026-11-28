@@ -122,7 +122,7 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
   - Script de compilación y prueba de humo en `herramientas/`; `pyinstaller` solo en `requirements-build.txt`.
   - «Iniciar con Windows» ya apunta al `.exe` (casilla opcional, sin registro); se prueba con el `.exe` real. Firma, instalador y release quedan fuera.
 
-- **Fase 7 – Ajustes y actualizaciones, versión 1.1.5** (**implementada**, pendiente de probar por el autor y de publicar; plan: `docs/plan-fase-7.md`): engranaje en el panel y ventana de Ajustes con **Actualizaciones** (buscar, descargar, novedades y casilla «Buscar al abrir la app», desmarcada por defecto) y **Atajos** (el botón sale del panel). Primer acceso a la red de la app, aprobado por el autor y acotado a las releases de GitHub. **Queda para la siguiente versión:** la sección «General» de Ajustes (Iniciar con Windows y demás), el icono en la barra de tareas y desconectar pantallas.
+- **Fase 7 – Ajustes y actualizaciones, versión 1.1.5** (**implementada y publicada en la 1.1.5**, pendiente de que el autor la pruebe a fondo; plan: `docs/plan-fase-7.md`): engranaje en el panel y ventana de Ajustes con **Actualizaciones** (buscar, descargar, novedades y casilla «Buscar al abrir la app», desmarcada por defecto) y **Atajos** (el botón sale del panel). Primer acceso a la red de la app, aprobado por el autor y acotado a las releases de GitHub. **Queda para la siguiente versión:** la sección «General» de Ajustes (Iniciar con Windows y demás), el icono en la barra de tareas y desconectar pantallas.
 
 ## Ideas (sin planificar)
 Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
