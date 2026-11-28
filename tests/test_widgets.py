@@ -160,3 +160,31 @@ def test_recortar_deja_el_texto_si_cabe_y_si_no_lo_acorta_con_puntos_suspensivos
     assert widgets.recortar(f, "Muy oscuro", 5) == "…"  # ni uno cabe: queda el recorte mínimo
     assert widgets.recortar(f, "ab cd", 40) == "ab…"  # sin espacio colgando antes de los puntos
     assert widgets.recortar(f, "", 10) == ""
+
+
+# --- Engranaje (fase 7) --------------------------------------------------------------------------------------------
+def test_puntos_del_engranaje():
+    import math
+
+    pts = widgets.puntos_engranaje(50, 50, 10, 7, dientes=8)
+    assert len(pts) == 4 * 8
+    radios = [math.hypot(x - 50, y - 50) for x, y in pts]
+    assert min(radios) == pytest.approx(7) and max(radios) == pytest.approx(10)
+    assert sorted(set(round(r, 6) for r in radios)) == [7.0, 10.0]  # solo raíz y punta de los dientes
+    assert widgets.puntos_engranaje(0, 0, 10, 7, 6)[0] != widgets.puntos_engranaje(0, 0, 10, 7, 8)[0]
+
+
+def test_el_boton_engranaje_se_dibuja_sin_texto_y_responde(ventana):
+    pulsado = []
+    b = widgets.BotonEngranaje(ventana, lambda: pulsado.append(1))
+    b.pack()
+    ventana.update_idletasks()
+    assert b.winfo_reqwidth() == b.winfo_reqheight() == widgets.px(32)
+    b._dibujar()
+    tipos = {b.type(i) for i in b.find_all()}
+    assert "text" not in tipos and "polygon" in tipos  # se dibuja, no es un carácter de la fuente (I-13)
+    b.invocar()
+    b.configure(state="disabled")
+    b.invocar()
+    assert pulsado == [1]
+    b.destroy()

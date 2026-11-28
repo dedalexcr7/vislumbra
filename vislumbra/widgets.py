@@ -233,12 +233,42 @@ class Boton(tk.Canvas):
         elif self._encima:
             relleno = hover
         rect_redondeado(self, 0.5, 0.5, w - 0.5, h - 0.5, px(self._radio), fill=relleno, outline=borde or relleno)
+        self._contenido(w, h, texto, relleno)
+
+    def _contenido(self, w: float, h: float, color_texto: str, relleno: str) -> None:
         x = w / 2
         ancla = "center"
         if self._punto:
             self.create_oval(px(12), h / 2 - px(5), px(22), h / 2 + px(5), fill=self._punto, outline="")
             x, ancla = px(30), "w"
-        self.create_text(x, h / 2, text=self._texto, fill=texto, font=self._fuente, anchor=ancla)
+        self.create_text(x, h / 2, text=self._texto, fill=color_texto, font=self._fuente, anchor=ancla)
+
+
+def puntos_engranaje(cx: float, cy: float, r_ext: float, r_int: float, dientes: int = 8) -> list[tuple[float, float]]:
+    """Contorno de un engranaje: ``dientes`` dientes trapezoidales entre el radio de la raíz y el de la punta."""
+    paso = 2 * math.pi / dientes
+    puntos = []
+    for k in range(dientes):
+        a = k * paso
+        for angulo, radio in ((a - paso * 0.28, r_int), (a - paso * 0.15, r_ext), (a + paso * 0.15, r_ext), (a + paso * 0.28, r_int)):
+            puntos.append((cx + radio * math.cos(angulo), cy + radio * math.sin(angulo)))
+    return puntos
+
+
+class BotonEngranaje(Boton):
+    """Botón cuadrado con un engranaje **dibujado** (no es un carácter: Tk tarda ~76 ms la primera vez que pinta un
+    símbolo que no está en la fuente, y se notaría como un tirón; lección de I-13)."""
+
+    def __init__(self, master, comando: Callable[[], None] | None = None, lado: int = 32):
+        super().__init__(master, "", comando, alto=lado, ancho=lado, relleno=0)
+
+    def _contenido(self, w: float, h: float, color_texto: str, relleno: str) -> None:
+        cx, cy = w / 2, h / 2
+        self.create_polygon(
+            [v for p in puntos_engranaje(cx, cy, px(9.5), px(6.8)) for v in p], fill=color_texto, outline=color_texto, width=px(1),
+            joinstyle="round",
+        )
+        self.create_oval(cx - px(2.8), cy - px(2.8), cx + px(2.8), cy + px(2.8), fill=relleno, outline="")  # el agujero
 
 
 # --- Casilla --------------------------------------------------------------------------------------------

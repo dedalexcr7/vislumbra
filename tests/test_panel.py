@@ -569,7 +569,7 @@ def test_el_boton_atajos_abre_el_dialogo_con_el_gestor_y_los_resultados(montaje)
     p.abrir_dialogo_atajos = lambda *args: llamadas.append(args)
     ctl.gestor_atajos = "gestor-falso"
     ctl.resultados_atajos = {"x": 1}
-    assert visible(p.btn_atajos) and visible(p.btn_programas)
+    assert not hasattr(p, "btn_atajos") and visible(p.btn_programas)  # «Atajos…» ya no está en el panel: va en Ajustes
     p.abrir_atajos()
     raiz, est, gestor, al_cambiar, resultados = llamadas[0]
     assert est is estado and gestor == "gestor-falso" and al_cambiar == ctl.persistir and resultados() == {"x": 1}
@@ -692,3 +692,47 @@ def test_el_nombre_recortado_lleva_puntos_suspensivos_y_el_completo_sigue_en_el_
     estado.cambiar_activo("Oscuro")
     p.refrescar()
     assert p.lbl_editando.cget("text") == "Editando «Oscuro»" and p._texto_activo.get() == "Oscuro"
+
+
+# --- Ajustes: el engranaje del panel (fase 7) ------------------------------------------------------------------------
+def test_el_panel_tiene_un_engranaje_abajo_a_la_derecha_que_abre_ajustes(montaje):
+    p, estado, ctl, _ = montaje
+    assert visible(p.btn_ajustes) and p.btn_ajustes.master is p.fila_aviso
+    llamadas = []
+    p.abrir_dialogo_ajustes = lambda *args, **kw: llamadas.append((args, kw))
+    p.btn_ajustes.invocar()
+    (raiz, est, al_cambiar), kw = llamadas[0]
+    assert est is estado and al_cambiar == ctl.persistir
+    assert kw["version"] == __import__("vislumbra").__version__ and kw["ultimo"]() is None
+    kw["al_resultado"]("algo")  # sin ``recordar_actualizacion`` en el controlador no pasa nada
+    kw["abrir_atajos"] is not None
+
+
+def test_ajustes_usa_lo_que_ofrece_el_controlador(montaje):
+    p, estado, ctl, _ = montaje
+    guardados = []
+    ctl.version = "9.9.9"
+    ctl.comprobar_actualizacion = lambda: "resultado"
+    ctl.ultima_actualizacion = "el último"
+    ctl.recordar_actualizacion = guardados.append
+    llamadas = []
+    p.abrir_dialogo_ajustes = lambda *args, **kw: llamadas.append(kw)
+    p.abrir_ajustes()
+    kw = llamadas[0]
+    assert kw["version"] == "9.9.9" and kw["comprobar"]() == "resultado" and kw["ultimo"]() == "el último"
+    kw["al_resultado"]("r")
+    assert guardados == ["r"]
+    abiertos = []
+    p.abrir_dialogo_atajos = lambda *args: abiertos.append(args)
+    kw["abrir_atajos"]()
+    assert abiertos  # el botón de Atajos de Ajustes abre el diálogo de atajos de siempre
+
+
+def test_el_engranaje_y_un_aviso_largo_no_cambian_el_tamano_de_la_ventana(montaje):
+    p, *_ = montaje
+    p.raiz.update_idletasks()
+    ancho, alto = p.raiz.winfo_reqwidth(), p.raiz.winfo_reqheight()
+    p.mensaje("Un aviso larguísimo que no cabe en una sola línea del panel y tendría que partirse. " * 3)
+    p.raiz.update_idletasks()
+    assert p.raiz.winfo_reqwidth() == ancho
+    assert p.raiz.winfo_reqheight() >= alto  # un aviso largo puede crecer en alto, nunca en ancho
