@@ -11,7 +11,10 @@ import uuid
 
 import pytest
 
+from pathlib import Path
+
 from vislumbra import app as app_mod
+from vislumbra import instalacion as instalacion_mod
 from vislumbra import atajos, teclado
 from vislumbra import color, display, perfiles, tray
 from vislumbra.app import App
@@ -163,6 +166,15 @@ class Entorno:
         self.listar_falla = False  # simula Windows sin poder enumerar pantallas (al reanudar)
         self.actualizacion = None  # lo que "devuelve GitHub" (un Resultado) o una excepción
         self.comprobaciones = 0
+        # instalación falsa: una carpeta de verdad con el ayudante al lado, y las llamadas a descargar y lanzar anotadas
+        self.carpeta_app = tmp_path / "Descargas" / "Vislumbra"
+        self.carpeta_app.mkdir(parents=True)
+        (self.carpeta_app / "Vislumbra.exe").write_bytes(b"MZ")
+        (self.carpeta_app / "Actualizador.exe").write_bytes(b"MZ-ayudante")
+        self.instalacion = instalacion_mod.Instalacion(self.carpeta_app, "Vislumbra.exe", tmp_path / "temporal" / "Vislumbra-actualizacion")
+        self.descargas, self.extracciones, self.lanzamientos = [], [], []
+        self.descarga_falla: Exception | None = None
+        self.lanzamiento_falla: OSError | None = None
         self.inicio_falla = 0  # cuántas sesiones nuevas fallan al iniciar
         self.energias: list[EnergiaFalsa] = []
 
@@ -177,6 +189,30 @@ class Entorno:
         if isinstance(self.actualizacion, BaseException):
             raise self.actualizacion
         return self.actualizacion
+
+    def descargar(self, p, carpeta, progreso=None, cancelado=lambda: False):
+        self.descargas.append((p, Path(carpeta)))
+        if self.descarga_falla is not None:
+            raise self.descarga_falla
+        Path(carpeta).mkdir(parents=True, exist_ok=True)
+        zip_ = Path(carpeta) / p.nombre
+        zip_.write_bytes(b"zip-falso")
+        if progreso:
+            progreso(p.tamano // 2, p.tamano)
+            progreso(p.tamano, p.tamano)
+        return zip_
+
+    def extraer(self, ruta_zip, destino):
+        self.extracciones.append((Path(ruta_zip), Path(destino)))
+        nueva = Path(destino) / "Vislumbra"
+        nueva.mkdir(parents=True, exist_ok=True)
+        (nueva / "Vislumbra.exe").write_bytes(b"MZ-nuevo")
+        return nueva
+
+    def lanzar_ayudante(self, orden):
+        if self.lanzamiento_falla is not None:
+            raise self.lanzamiento_falla
+        self.lanzamientos.append(list(orden))
 
     def crear_energia(self, al_evento):
         e = EnergiaFalsa(al_evento)
@@ -224,6 +260,7 @@ class Entorno:
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
             crear_energia=self.crear_energia, reintento_ms=20, espera_comprobacion_ms=20,
             comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
+            instalacion=self.instalacion, descargar_paquete=self.descargar, extraer_paquete=self.extraer, lanzador_ayudante=self.lanzar_ayudante,
         )
         self.apps.append(a)
         return a
@@ -1421,3 +1458,157 @@ def test_la_entrada_de_version_nueva_de_la_bandeja_abre_ajustes_en_actualizacion
     a.panel.abrir_dialogo_ajustes = lambda *args, **kw: llamadas.append(kw)
     a._atender_bandeja(tray.ACTUALIZACION, None)
     assert llamadas and llamadas[0]["seccion"] == "actualizaciones" and a.panel.visible
+
+
+# --- Fase 8: descargar e instalar la versión nueva ------------------------------------------------------------------------
+def resultado_con_paquete(ultima="9.0.0"):
+    from vislumbra import actualizaciones as ac
+
+    r = resultado_de_actualizacion("nueva", ultima)
+    p = ac.Paquete(f"Vislumbra-{ultima}-windows-x64.zip", f"{ac.PREFIJO_PAGINA}releases/download/v{ultima}/x.zip", 1000, "ab" * 32)
+    return ac.Resultado(r.estado, r.instalada, r.ultima, r.url, r.novedades, p)
+
+
+def test_la_app_dice_cuando_se_puede_actualizar_sola_y_cuando_no(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    assert a.puede_actualizar(resultado_con_paquete()) is None
+    sin_paquete = resultado_de_actualizacion()  # sin paquete instalable
+    assert "paquete" in a.puede_actualizar(sin_paquete)
+    from vislumbra import actualizaciones as ac
+
+    con_motivo = ac.Resultado("nueva", "1.1.6", "9.0.0", sin_paquete.url, sin_paquete.novedades, None, "La release no la publicó el propietario del proyecto.")
+    assert a.puede_actualizar(con_motivo) == "la release no la publicó el propietario del proyecto."
+    assert a.carpeta_instalacion == str(entorno.carpeta_app)
+
+
+def test_sin_ser_el_exe_no_se_puede_actualizar_sola(entorno):
+    entorno.instalacion = instalacion_mod.Instalacion(None)
+    a = entorno.nueva()
+    a.iniciar()
+    assert ".exe" in a.puede_actualizar(resultado_con_paquete()) and a.carpeta_instalacion == ""
+
+
+def test_preparar_descarga_verifica_y_deja_la_carpeta_nueva_lista(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    r, avances = resultado_con_paquete(), []
+    carpeta = a.preparar_actualizacion(r, lambda hecho, total: avances.append((hecho, total)), lambda: False)
+    assert carpeta == entorno.instalacion.temporal / "9.0.0" / "nueva" / "Vislumbra" and (carpeta / "Vislumbra.exe").read_bytes() == b"MZ-nuevo"
+    assert entorno.descargas[0][0] is r.paquete and avances[-1] == (1000, 1000)
+    assert entorno.extracciones[0][0].name == r.paquete.nombre
+    assert not entorno.extracciones[0][0].exists()  # el zip ya no hace falta y se borra
+
+
+def test_si_la_descarga_falla_no_queda_nada_en_la_carpeta_temporal(entorno):
+    from vislumbra import paquete as pq
+
+    entorno.descarga_falla = pq.ErrorPaquete("La huella SHA-256 del archivo no coincide con la que publica GitHub: se descarta.")
+    a = entorno.nueva()
+    a.iniciar()
+    with pytest.raises(pq.ErrorPaquete, match="huella"):
+        a.preparar_actualizacion(resultado_con_paquete(), None, lambda: False)
+    assert not (entorno.instalacion.temporal / "9.0.0").exists()
+
+
+def test_preparar_empieza_limpiando_un_intento_anterior(entorno):
+    viejo = entorno.instalacion.temporal / "9.0.0" / "nueva" / "Vislumbra"
+    viejo.mkdir(parents=True)
+    (viejo / "resto.txt").write_text("de otro intento")
+    a = entorno.nueva()
+    a.iniciar()
+    carpeta = a.preparar_actualizacion(resultado_con_paquete(), None, lambda: False)
+    assert not (carpeta / "resto.txt").exists()
+
+
+def test_instalar_lanza_el_ayudante_desde_una_copia_en_temp_y_cierra_la_app_restaurando_la_pantalla(entorno):
+    import os
+
+    a = entorno.nueva()
+    a.iniciar()
+    assert esperar(lambda: entorno.sesion.pantalla[1] == RAMPA_OSCURO)  # hay un perfil aplicado
+    carpeta_nueva = a.preparar_actualizacion(resultado_con_paquete(), None, lambda: False)
+    assert a.instalar_actualizacion(carpeta_nueva) is True
+    orden = entorno.lanzamientos[0]
+    ayudante = Path(orden[0])
+    assert ayudante.name == "Actualizador.exe" and ayudante.read_bytes() == b"MZ-ayudante"
+    assert entorno.carpeta_app not in ayudante.parents  # se ejecuta desde fuera de la carpeta que va a reemplazar
+    assert orden[1:] == [
+        "--pid", str(os.getpid()), "--instalacion", str(entorno.carpeta_app), "--nueva", str(carpeta_nueva), "--exe", "Vislumbra.exe",
+        "--registro", orden[orden.index("--registro") + 1], "--",
+    ]
+    assert Path(orden[orden.index("--registro") + 1]).name == "vislumbra.log"
+    assert a._cerrando and not a.aplicador.vivo and entorno.sesion.cerrada >= 1  # la app se cierra y restaura la pantalla
+    assert entorno.sesion.pantalla[1] == IDENTIDAD
+
+
+def test_instalar_guarda_antes_lo_que_haya_pendiente(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    a.estado.cambiar_activo("Código")
+    carpeta_nueva = a.preparar_actualizacion(resultado_con_paquete(), None, lambda: False)
+    assert a.instalar_actualizacion(carpeta_nueva) is True
+    c, _ = perfiles.cargar(entorno.ruta_config)
+    assert c.perfil_activo == "Código"
+
+
+def test_si_hay_cambios_sin_guardar_y_se_cancela_no_se_actualiza(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    a.panel.deslizadores["gamma"]._pedir(2.0)  # un perfil con cambios sin guardar
+    a.panel.preguntar_guardar = lambda: None  # «Cancelar»
+    carpeta_nueva = a.preparar_actualizacion(resultado_con_paquete(), None, lambda: False)
+    assert a.instalar_actualizacion(carpeta_nueva) is False
+    assert entorno.lanzamientos == [] and not a._cerrando and a.aplicador.vivo
+
+
+def test_si_no_se_puede_lanzar_el_ayudante_la_app_sigue_y_lo_dice(entorno):
+    entorno.lanzamiento_falla = OSError("el antivirus lo bloquea")
+    a = entorno.nueva()
+    a.iniciar()
+    carpeta_nueva = a.preparar_actualizacion(resultado_con_paquete(), None, lambda: False)
+    assert a.instalar_actualizacion(carpeta_nueva) is False
+    assert not a._cerrando and a.aplicador.vivo and "No se pudo iniciar la actualización" in a.panel.lbl_aviso.cget("text")
+
+
+def test_sin_poder_actualizar_sola_instalar_no_hace_nada(entorno):
+    entorno.instalacion = instalacion_mod.Instalacion(None)
+    a = entorno.nueva()
+    a.iniciar()
+    assert a.instalar_actualizacion(Path("x")) is False and entorno.lanzamientos == [] and not a._cerrando
+
+
+def test_la_app_nueva_avisa_de_que_se_actualizo(entorno):
+    (entorno.ruta_config.parent / "version.txt").write_text("1.1.0", encoding="utf-8")
+    a = entorno.nueva()
+    a.iniciar()
+    import vislumbra
+
+    assert f"de la versión 1.1.0 a la {vislumbra.__version__}" in a.panel.lbl_aviso.cget("text")
+    assert (entorno.ruta_config.parent / "version.txt").read_text(encoding="utf-8").strip() == vislumbra.__version__
+
+
+def test_el_aviso_de_actualizacion_no_sale_la_primera_vez_ni_si_es_la_misma_ni_si_bajo(entorno):
+    import vislumbra
+
+    version = entorno.ruta_config.parent / "version.txt"
+    for previo in (None, vislumbra.__version__, "99.0.0"):
+        if previo is None:
+            version.unlink(missing_ok=True)
+        else:
+            version.write_text(previo, encoding="utf-8")
+        a = entorno.nueva()
+        a.iniciar()
+        assert "se actualizó" not in a.panel.lbl_aviso.cget("text")
+        a._parar_todo()
+    assert version.read_text(encoding="utf-8").strip() == vislumbra.__version__
+
+
+def test_al_arrancar_se_limpian_los_restos_de_una_actualizacion_anterior(entorno, tmp_path):
+    resto_staging = entorno.instalacion.temporal / "1.2.0" / "nueva"
+    resto_staging.mkdir(parents=True)
+    (resto_staging / "x.bin").write_text("resto")
+    a = entorno.nueva()
+    a.iniciar()
+    a._limpiar_restos()  # el arranque lo hace en un hilo: aquí se llama a mano para comprobarlo
+    assert not entorno.instalacion.temporal.exists()

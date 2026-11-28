@@ -13,8 +13,12 @@ Tk revisa ``cola`` cada 50 ms. Todo cierre pasa por ``_parar_todo``, que es idem
 
 from __future__ import annotations
 
+import os
 import queue
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -22,7 +26,10 @@ import traceback
 from collections.abc import Callable
 from pathlib import Path
 
-from . import __version__, actualizaciones, arranque, atajos, display, energia, perfiles, procesos, programas, sistema, teclado, tray
+from . import (
+    __version__, actualizaciones, arranque, atajos, bitacora, display, energia, instalacion as instalacion_mod, paquete, perfiles, procesos,
+    programas, sistema, teclado, tray,
+)
 from .aplicador import Aplicador, Aviso
 from .estado import Estado
 from .panel import AVISO, PELIGRO, TEXTO_SUAVE, Panel
@@ -66,6 +73,10 @@ class App:
         espera_comprobacion_ms: int = ESPERA_COMPROBACION_MS,
         comprobar_actualizacion: Callable[[], actualizaciones.Resultado] | None = None,
         espera_actualizacion_ms: int = ESPERA_ACTUALIZACION_MS,
+        instalacion: instalacion_mod.Instalacion | None = None,
+        descargar_paquete: Callable = paquete.descargar,
+        extraer_paquete: Callable = paquete.extraer,
+        lanzador_ayudante: Callable[[list[str]], object] | None = None,
     ):
         self._raiz_dada = raiz
         self.ruta_config = ruta_config
@@ -89,6 +100,10 @@ class App:
         self._espera_actualizacion_ms = espera_actualizacion_ms
         self._busqueda_auto = None  # temporizador de Tk de la búsqueda automática
         self.version = __version__
+        # Actualización automática (fase 8): dónde está instalada la app y las piezas para descargar y lanzar el ayudante.
+        self._instalacion = instalacion if instalacion is not None else instalacion_mod.detectar()
+        self._descargar, self._extraer = descargar_paquete, extraer_paquete
+        self._lanzador = lanzador_ayudante or self._lanzar_proceso_desacoplado
         self.ultima_actualizacion: actualizaciones.Resultado | None = None  # último resultado conocido (solo en memoria)
         self._reintento = None  # temporizador de Tk: nuevo intento de recuperar las pantallas
         self._comprobacion = None  # temporizador de Tk: comprobación tras un aviso de energía
@@ -177,6 +192,8 @@ class App:
         self._actualizar_info()
         self._iniciar_atajos()
         self._iniciar_energia()
+        self._avisar_si_se_actualizo()
+        threading.Thread(target=self._limpiar_restos, name="vislumbra-limpieza", daemon=True).start()
         if self.estado.actualizaciones_al_abrir:
             self._busqueda_auto = self.raiz.after(self._espera_actualizacion_ms, self._buscar_actualizacion_auto)
         self.rampas_cambiaron()  # aplica lo guardado: el perfil activo y los fijos
@@ -480,6 +497,99 @@ class App:
         if self.panel is not None:
             self.panel.marcar_actualizacion(self._version_nueva())
         self._actualizar_info()
+
+    # -- actualizar sola: descargar, verificar y reemplazar (fase 8) ----------------------------------------------------------
+    @property
+    def carpeta_instalacion(self) -> str:
+        return str(self._instalacion.carpeta or "")
+
+    def puede_actualizar(self, r: actualizaciones.Resultado) -> str | None:
+        """``None`` si se puede actualizar sola; si no, el motivo (en minúsculas, para seguir a «No se puede actualizar sola: »)."""
+        if r.paquete is None:
+            motivo = r.motivo_sin_paquete or "la release no incluye un paquete instalable"
+        else:
+            motivo = self._instalacion.motivo_no_disponible()
+        return None if motivo is None else motivo[:1].lower() + motivo[1:]
+
+    def preparar_actualizacion(self, r: actualizaciones.Resultado, progreso, cancelado) -> Path:
+        """Hilo de la ventana de Ajustes: descarga el zip (comprobando tamaño y SHA-256), verifica y descomprime la versión
+        nueva en la carpeta temporal y devuelve su carpeta. Lanza ``ErrorPaquete`` o ``Cancelado``; si falla no deja restos."""
+        estacion = self._instalacion.temporal / r.ultima
+        shutil.rmtree(estacion, ignore_errors=True)
+        self._registrar(f"Actualización: descargando la versión {r.ultima} ({r.paquete.tamano} bytes).")
+        try:
+            zip_ = self._descargar(r.paquete, estacion / "descarga", progreso, cancelado)
+            carpeta = self._extraer(zip_, estacion / "nueva")
+            Path(zip_).unlink(missing_ok=True)
+        except BaseException as e:
+            shutil.rmtree(estacion, ignore_errors=True)
+            self._registrar(f"Actualización: no se completó ({type(e).__name__}: {e}).")
+            raise
+        self._registrar(f"Actualización: versión {r.ultima} descargada y verificada; lista para instalar.")
+        return carpeta
+
+    def instalar_actualizacion(self, carpeta_nueva: Path) -> bool:
+        """Hilo principal: lanza el ayudante (desde una copia en ``%TEMP%``) y cierra la app, que restaura la pantalla. El
+        ayudante espera a que termine, reemplaza los archivos y la vuelve a abrir. ``False`` si no se pudo o se canceló."""
+        if self._cerrando or self._instalacion.carpeta is None:
+            return False
+        if self.estado.sin_guardar():
+            self.panel.mostrar()
+        if not self.panel.confirmar_salida():
+            self._registrar("Actualización cancelada: había cambios sin guardar y se eligió cancelar.")
+            return False
+        try:
+            self._lanzar_ayudante(Path(carpeta_nueva))
+        except OSError as e:
+            self._registrar(f"Actualización: no se pudo lanzar el ayudante ({e}).")
+            self.panel.mensaje(f"No se pudo iniciar la actualización: {e}", PELIGRO, 20)
+            return False
+        self._registrar("Actualización: la app se cierra y el ayudante reemplaza los archivos.")
+        self._cerrando = True
+        self.persistir()
+        self._parar_todo()
+        return True
+
+    def _lanzar_ayudante(self, carpeta_nueva: Path) -> None:
+        origen = self._instalacion.ayudante
+        destino = Path(tempfile.mkdtemp(prefix="vislumbra-actualizador-")) / instalacion_mod.NOMBRE_AYUDANTE
+        shutil.copy2(origen, destino)  # no se ejecuta desde la carpeta que va a reemplazar
+        self._lanzador([
+            str(destino), "--pid", str(os.getpid()), "--instalacion", str(self._instalacion.carpeta), "--nueva", str(carpeta_nueva),
+            "--exe", self._instalacion.exe, "--registro", str(bitacora.ruta_registro()), "--",  # sin argumentos: la app se abre normal
+        ])
+
+    @staticmethod
+    def _lanzar_proceso_desacoplado(orden: list[str]) -> None:
+        subprocess.Popen(
+            orden, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+
+    def _limpiar_restos(self) -> None:
+        """Al arrancar: borra lo que dejó una actualización anterior (la descarga y las copias del ayudante en ``%TEMP%``)."""
+        shutil.rmtree(self._instalacion.temporal, ignore_errors=True)
+        for resto in Path(tempfile.gettempdir()).glob("vislumbra-actualizador-*"):
+            shutil.rmtree(resto, ignore_errors=True)  # si el ayudante aún corre, su carpeta sigue bloqueada y se queda
+
+    def _avisar_si_se_actualizo(self) -> None:
+        """Si la versión que arranca es más nueva que la de la vez anterior, lo dice (y lo anota): confirma que la actualización
+        sola (o a mano) salió bien. Se recuerda la versión en ``version.txt`` junto a la configuración."""
+        carpeta = self.ruta_config.parent if self.ruta_config is not None else perfiles.carpeta_config()
+        archivo = Path(carpeta) / "version.txt"
+        try:
+            anterior = archivo.read_text(encoding="utf-8").strip()
+        except OSError:
+            anterior = ""
+        if anterior != __version__:
+            try:
+                archivo.parent.mkdir(parents=True, exist_ok=True)
+                archivo.write_text(__version__ + "\n", encoding="utf-8")
+            except OSError:
+                pass
+        if anterior and actualizaciones.es_mas_nueva(__version__, anterior):
+            self._registrar(f"Vislumbra se actualizó de la versión {anterior} a la {__version__}.")
+            self.panel.mensaje(f"Vislumbra se actualizó de la versión {anterior} a la {__version__}.", TEXTO_SUAVE, 20)
 
     def _buscar_actualizacion_auto(self) -> None:
         """Casilla «Buscar al abrir la app»: una sola vez, en un hilo, sin molestar si falla."""
