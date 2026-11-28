@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · publicación (1.2.0)
+- **Hecho:** release **v1.2.0** con `Vislumbra-1.2.0-windows-x64.zip` (29.9 MB; SHA-256 `92747ddb…8705`, completo en las notas): actualización automática («Actualizar ahora»), `Actualizador.exe` dentro del zip, aviso visible de versión nueva y aviso «se actualizó de X a Y». README y plan al día. Compilado con Python 3.12 en carpeta temporal.
+- **Para qué:** el autor quiere probar la actualización de punta a punta. **La 1.2.0 se instala a mano** (las anteriores no llevan el ayudante) y la actualización real se verá con una release posterior (1.2.1).
+- **Verificado por ejecución:** `pytest -q` 1124 en verde y 6 saltadas; compilación y `probar_exe.py` en verde (con el ayudante); `--version` 1.2.0; zip extraído en carpeta con tildes; **el zip pasa el verificador de `paquete.py`** (los tres `.exe`); historial (un solo autor `noreply`) y zip (sin rutas personales) revisados; descarga anónima con la misma huella.
+- **Siguiente:** instalar la 1.2.0 a mano, publicar una 1.2.1 y probar «Actualizar ahora» con el `.exe` real.
+
 ## 2026-11-28 · creación (fase 8: actualización automática, para la 1.2.0)
 - **Pedido del autor:** que «Descargar» no mande a la página, sino que la app descargue la versión nueva y reemplace sus propios archivos conservando lo que se creó o cambió. Plan `docs/plan-fase-8.md` aprobado con D1 sí, D2 por clic, D3 hash de GitHub + comprobaciones y D4 1.2.0.
 - **Primero, el aviso que no se veía:** el registro del autor mostraba que la app **sí buscó y encontró** la 1.1.6 al abrir; faltaba hacerlo visible. Ahora hay un **punto naranja en el engranaje**, una entrada «Hay una versión nueva: X…» arriba del menú de la bandeja (que abre Ajustes en Actualizaciones), el texto emergente de la bandeja y un mensaje breve «Vislumbra está al día (X)» cuando no hay nada nuevo.
