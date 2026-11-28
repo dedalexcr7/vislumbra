@@ -1,6 +1,6 @@
 # Plan de la fase 7 · Ajustes y actualizaciones (versión 1.1.5)
 
-Estado: **propuesto, pendiente de OK del autor.** Nada de esto está implementado. Es la primera vez que la app accedería a la red, y la regla del proyecto exige OK explícito antes (CLAUDE.md, «Reglas propias»).
+Estado: **aprobado por el autor (D1, D2 y D3 con la opción recomendada) e implementado en la 1.1.5**; pendiente de que el autor lo pruebe y de publicarlo. Es la primera vez que la app accede a la red, y la regla del proyecto exigía OK explícito antes (CLAUDE.md, «Reglas propias»).
 
 ## 1. Alcance de la 1.1.5
 Pedido del autor: botón de **Ajustes** (engranaje) y, dentro, **priorizar la comprobación de actualizaciones**. El menú «General» y el resto («y todo eso») queda para la versión siguiente.

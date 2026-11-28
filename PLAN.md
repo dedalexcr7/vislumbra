@@ -91,6 +91,7 @@ vislumbra/
 │  ├─ teclado.py      (fase 3) atajos globales con RegisterHotKey en su propio hilo
 │  ├─ bitacora.py     (fase 6) registro de errores en %APPDATA% cuando no hay consola
 │  ├─ energia.py      (I-14) ventana oculta que avisa de suspender, reanudar, bloqueo de sesión y cambios de pantalla
+│  ├─ actualizaciones.py (fase 7) comprobar versiones nuevas en las releases de GitHub (única conexión de la app)
 │  └─ watcher.py      perfil automático por proceso (fase 4)
 ├─ assets/            (fase 2) logo e iconos
 ├─ herramientas/      (fase 2) generar_iconos.py; (fase 6) lanzador.py, vislumbra.spec, compilar.py, probar_exe.py
@@ -121,6 +122,8 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
   - Script de compilación y prueba de humo en `herramientas/`; `pyinstaller` solo en `requirements-build.txt`.
   - «Iniciar con Windows» ya apunta al `.exe` (casilla opcional, sin registro); se prueba con el `.exe` real. Firma, instalador y release quedan fuera.
 
+- **Fase 7 – Ajustes y actualizaciones, versión 1.1.5** (**implementada**, pendiente de probar por el autor y de publicar; plan: `docs/plan-fase-7.md`): engranaje en el panel y ventana de Ajustes con **Actualizaciones** (buscar, descargar, novedades y casilla «Buscar al abrir la app», desmarcada por defecto) y **Atajos** (el botón sale del panel). Primer acceso a la red de la app, aprobado por el autor y acotado a las releases de GitHub. **Queda para la siguiente versión:** la sección «General» de Ajustes (Iniciar con Windows y demás), el icono en la barra de tareas y desconectar pantallas.
+
 ## Ideas (sin planificar)
 Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
 
@@ -129,7 +132,7 @@ Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por é
   - **Minimizar** deja la app en la barra de tareas (no la manda a la bandeja).
   - **Cerrar el panel** la manda a los iconos ocultos de la bandeja, y el icono de la barra de tareas desaparece.
   - **Arranque con Windows:** sigue oculto, solo en la bandeja; el icono de la barra de tareas aparece únicamente cuando se abre el panel.
-- **Ajustes** (decidido por el autor): un menú o ventana aparte, abierto con un **botón de engranaje** (solo icono, mismo estilo de diseño que el resto) abajo a la derecha del panel, en el hueco vacío de esa esquina, para ahorrar espacio en el panel principal. Con tres secciones:
+- **Ajustes** (**primera parte hecha en la 1.1.5**: Actualizaciones y Atajos; falta «General»; decidido por el autor): un menú o ventana aparte, abierto con un **botón de engranaje** (solo icono, mismo estilo de diseño que el resto) abajo a la derecha del panel, en el hueco vacío de esa esquina, para ahorrar espacio en el panel principal. Con tres secciones:
   1. **General:** de momento solo «Iniciar con Windows» (hoy solo está en el menú de la bandeja).
   2. **Atajos:** lo que hoy hace el botón «Atajos…» del panel (que se retira del panel; el acceso desde la bandeja se mantiene).
   3. **Actualizaciones:**
