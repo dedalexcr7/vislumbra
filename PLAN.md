@@ -90,6 +90,7 @@ vislumbra/
 │  ├─ atajos.py       (fase 3) combinaciones de teclas, validación y valores por defecto (lógica pura)
 │  ├─ teclado.py      (fase 3) atajos globales con RegisterHotKey en su propio hilo
 │  ├─ bitacora.py     (fase 6) registro de errores en %APPDATA% cuando no hay consola
+│  ├─ energia.py      (I-14) ventana oculta que avisa de suspender, reanudar, bloqueo de sesión y cambios de pantalla
 │  └─ watcher.py      perfil automático por proceso (fase 4)
 ├─ assets/            (fase 2) logo e iconos
 ├─ herramientas/      (fase 2) generar_iconos.py; (fase 6) lanzador.py, vislumbra.spec, compilar.py, probar_exe.py
