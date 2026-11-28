@@ -2,6 +2,11 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · publicación (1.2.1, versión de prueba de la actualización)
+- **Hecho:** release **v1.2.1** con `Vislumbra-1.2.1-windows-x64.zip` (29.9 MB; SHA-256 `58b46cec…b8e7`, completo en las notas). **Solo cambia el número de versión** (sin cambios de funcionamiento): existe para que el autor pruebe «Actualizar ahora» de la 1.2.0 a la 1.2.1 con el `.exe` real. Las notas lo dicen.
+- **Verificado por ejecución:** `pytest -q` y `probar_exe.py` en verde; `--version` 1.2.1; zip extraído en carpeta con tildes; el zip pasa el verificador de `paquete.py`; historial y zip revisados; descarga anónima con la misma huella; desde una 1.2.0 la comprobación real da «nueva 1.2.1» con paquete.
+- **Siguiente:** el autor, con la 1.2.0 instalada, pulsa «Actualizar ahora» y cuenta qué ve (confirmación, barra, cierre, reapertura y el aviso «se actualizó de 1.2.0 a 1.2.1»); si algo falla, mirar `vislumbra.log`.
+
 ## 2026-11-28 · publicación (1.2.0)
 - **Hecho:** release **v1.2.0** con `Vislumbra-1.2.0-windows-x64.zip` (29.9 MB; SHA-256 `92747ddb…8705`, completo en las notas): actualización automática («Actualizar ahora»), `Actualizador.exe` dentro del zip, aviso visible de versión nueva y aviso «se actualizó de X a Y». README y plan al día. Compilado con Python 3.12 en carpeta temporal.
 - **Para qué:** el autor quiere probar la actualización de punta a punta. **La 1.2.0 se instala a mano** (las anteriores no llevan el ayudante) y la actualización real se verá con una release posterior (1.2.1).
