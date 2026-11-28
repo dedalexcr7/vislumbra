@@ -13,6 +13,7 @@ import tkinter as tk
 from collections.abc import Callable
 
 from . import actualizaciones, sistema, teclado
+from .paquete import Cancelado, ErrorPaquete
 from .atajos import ACCION as ACCION_ATAJO
 from .atajos import ACCIONES as ACCIONES_ATAJOS
 from .atajos import ETIQUETAS as ETIQUETAS_ATAJOS
@@ -580,16 +581,26 @@ class DialogoAjustes(Dialogo):
         al_resultado: Callable[[object], None] = lambda r: None,
         abrir_pagina: Callable[[str], bool] = actualizaciones.abrir_pagina, abrir_atajos: Callable[[], None] = lambda: None,
         abrir_programas: Callable[[], None] = lambda: None, seccion: str | None = "general",
+        puede_actualizar: Callable[[object], str | None] = lambda r: "no está disponible en esta versión",
+        preparar: Callable[[object, Callable[[int, int], None], Callable[[], bool]], object] = lambda r, progreso, cancelado: None,
+        instalar: Callable[[object], bool] = lambda carpeta: False, carpeta_instalacion: str = "",
     ):
         super().__init__(raiz, "Ajustes", "", [("Cerrar", None, "activo")])
         self._cuerpo.winfo_children()[0].destroy()  # el mensaje de la base: aquí la versión va en la barra lateral
         self.estado, self._al_cambiar, self._version = estado, al_cambiar, version
         self._comprobar, self._al_resultado = comprobar, al_resultado
         self._abrir_pagina, self._abrir_atajos, self._abrir_programas = abrir_pagina, abrir_atajos, abrir_programas
+        self._puede_actualizar, self._preparar, self._instalar, self._carpeta = puede_actualizar, preparar, instalar, carpeta_instalacion
+        self.confirmar: Callable[[str, str], bool] = lambda t, m: confirmar(self, t, m)  # las pruebas lo sustituyen
         self._resultados: queue.Queue = queue.Queue()
         self._buscando = False
         self._sondeo: str | None = None
         self._url_descarga = ""
+        self._resultado_actual = None  # el último ``Resultado`` mostrado
+        self._actualizando = False  # descargando una versión nueva
+        self._cancelar_act = threading.Event()
+        self._cola_act: queue.Queue = queue.Queue()
+        self._sondeo_act: str | None = None
         self.seccion_actual = ""
         self.secciones: dict[str, tk.Frame] = {}
         self.items_lateral: dict[str, ItemLateral] = {}
@@ -666,18 +677,26 @@ class DialogoAjustes(Dialogo):
     def _seccion_actualizaciones(self) -> tk.Frame:
         m = self._marco()
         self._titulo(m, "Actualizaciones")
-        fila = tk.Frame(m, bg=FONDO_VENTANA)
-        fila.pack(fill="x")
-        self.btn_buscar = Boton(fila, "Buscar actualizaciones", self.buscar, estilo="activo", minimo=76)
-        self.btn_buscar.pack(side="left")
-        self.btn_descargar = Boton(fila, "Descargar", self._descargar, minimo=76)  # solo se muestra si hay versión nueva
-        self.lbl_estado = tk.Label(m, text="", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12), anchor="w", justify="left")
+        self.btn_buscar = Boton(m, "Buscar actualizaciones", self.buscar, estilo="activo", minimo=76)
+        self.btn_buscar.pack(anchor="w")
+        # El estado reserva 3 líneas y la fila de acciones una altura fija: así nada cambia de tamaño al buscar o descargar.
+        self.lbl_estado = tk.Label(m, text="", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12), anchor="nw", justify="left", height=3)
         self.lbl_estado.pack(fill="x", pady=(px(8), 0))
+        acciones = tk.Frame(m, bg=FONDO_VENTANA, height=px(36))
+        acciones.pack_propagate(False)
+        acciones.pack(fill="x")
+        self.btn_actualizar = Boton(acciones, "Actualizar ahora", self.actualizar, estilo="activo", minimo=76)
+        self.btn_descargar = Boton(acciones, "Ver en GitHub", self._descargar, minimo=76)  # abre la página de la release
+        self.progreso = tk.Frame(acciones, bg=FONDO_VENTANA)
+        self._barra = tk.Canvas(self.progreso, width=px(190), height=px(10), bg=FONDO_VENTANA, highlightthickness=0)
+        self._barra.pack(side="left", pady=(px(14), 0))
+        self.lbl_progreso = tk.Label(self.progreso, text="", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12), anchor="w", width=6)
+        self.lbl_progreso.pack(side="left", padx=(px(10), 0), pady=(px(6), 0))
         self.var_al_abrir = tk.BooleanVar(master=self, value=self.estado.actualizaciones_al_abrir)
         self.chk_al_abrir = Casilla(m, "Buscar al abrir la app", self.var_al_abrir, self._al_abrir_cambiado)
         self.chk_al_abrir.pack(anchor="w", pady=(px(6), 0))
         info = tk.Label(
-            m, text="Solo se conecta con GitHub para preguntar por versiones nuevas; no envía datos tuyos.",
+            m, text="Solo se conecta con GitHub para preguntar por versiones nuevas o descargar la que elijas; no envía datos tuyos.",
             bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(11), anchor="w", justify="left",
         )
         info.pack(fill="x")
@@ -685,7 +704,7 @@ class DialogoAjustes(Dialogo):
         caja = tk.Frame(m, bg=BORDE_BOTON, padx=1, pady=1)
         caja.pack(fill="x")
         self.notas = tk.Text(
-            caja, width=self.ANCHO_NOTAS, height=9, wrap="word", bg=CAMPO, fg=TEXTO, relief="flat", bd=0, highlightthickness=0,
+            caja, width=self.ANCHO_NOTAS, height=7, wrap="word", bg=CAMPO, fg=TEXTO, relief="flat", bd=0, highlightthickness=0,
             padx=px(10), pady=px(8), font=fuente(12), insertbackground=TEXTO, cursor="arrow", spacing1=px(1), spacing3=px(1),
         )
         self.notas.pack(fill="x")
@@ -714,18 +733,42 @@ class DialogoAjustes(Dialogo):
         self.notas.insert("end", texto, "suave")
         self.notas.configure(state="disabled")
 
+    def _poner_acciones(self, modo: str) -> None:
+        """Qué hay en la fila de acciones: ``ambos`` (Actualizar ahora y Ver en GitHub), ``pagina`` (solo el enlace),
+        ``progreso`` (Cancelar y la barra) o ``nada``."""
+        for w in (self.btn_actualizar, self.btn_descargar, self.progreso):
+            w.pack_forget()
+        if modo == "ambos":
+            self.btn_actualizar.pack(side="left")
+            self.btn_descargar.pack(side="left", padx=(px(8), 0))
+        elif modo == "pagina":
+            self.btn_descargar.pack(side="left")
+        elif modo == "progreso":
+            self.btn_actualizar.pack(side="left")
+            self.progreso.pack(side="left", padx=(px(12), 0))
+
     def _mostrar(self, r) -> None:
         """Pone en pantalla un ``actualizaciones.Resultado``."""
-        self.btn_buscar.configure(estilo="normal" if r.estado == actualizaciones.NUEVA else "activo")  # lo destacado es lo siguiente a hacer
-        if r.estado == actualizaciones.NUEVA:
-            self._estado(f"● Hay una versión nueva: {r.ultima} (tienes la {r.instalada}).", AVISO)
+        self._resultado_actual = r
+        nueva = r.estado == actualizaciones.NUEVA
+        self.btn_buscar.configure(estilo="normal" if nueva else "activo")  # lo destacado es lo siguiente a hacer
+        if nueva:
+            motivo = self._puede_actualizar(r)
+            cabecera = f"● Hay una versión nueva: {r.ultima} (tienes la {r.instalada})."
             self._url_descarga = r.url
-            self.btn_descargar.configure(text=f"Descargar la versión {r.ultima}", estilo="activo")
-            self.btn_descargar.pack(side="left", padx=(px(8), 0))
+            self.btn_actualizar.configure(text="Actualizar ahora", estilo="activo")
+            if motivo is None:
+                self._estado(cabecera, AVISO)
+                self.btn_descargar.configure(text="Ver en GitHub", estilo="normal")
+                self._poner_acciones("ambos")
+            else:
+                self._estado(f"{cabecera}\nNo se puede actualizar sola: {motivo}", AVISO)
+                self.btn_descargar.configure(text=f"Descargar la versión {r.ultima}", estilo="activo")
+                self._poner_acciones("pagina")
         else:
             self._estado(f"Estás al día ({r.instalada}).", ACENTO)
             self._url_descarga = ""
-            self.btn_descargar.pack_forget()
+            self._poner_acciones("nada")
         self.notas.configure(state="normal")
         self.notas.delete("1.0", "end")
         for n in r.novedades:
@@ -736,7 +779,7 @@ class DialogoAjustes(Dialogo):
 
     # -- buscar --------------------------------------------------------------------------------------------------
     def buscar(self) -> None:
-        if self._buscando:
+        if self._buscando or self._actualizando:
             return
         self._buscando = True
         self.btn_buscar.configure(state="disabled", text="Buscando…")
@@ -767,11 +810,105 @@ class DialogoAjustes(Dialogo):
             self._al_resultado(dato)
         else:
             self._estado(dato if dato.startswith("No se pudo") else f"No se pudo comprobar: {dato}", PELIGRO)
-            self.btn_descargar.pack_forget()
+            self._poner_acciones("nada")
 
     def _descargar(self) -> None:
         if self._url_descarga and not self._abrir_pagina(self._url_descarga):
             self._estado("No se pudo abrir el navegador. Ve a la página de Releases del proyecto en GitHub.", PELIGRO)
+
+    # -- actualizar ahora (fase 8) -------------------------------------------------------------------------------------
+    @staticmethod
+    def _mb(n: float) -> str:
+        return f"{n / 1_048_576:.1f}".replace(".", ",")
+
+    def actualizar(self) -> None:
+        """«Actualizar ahora»: confirma, descarga y verifica la versión nueva (en un hilo) y le pide a la app que se cierre
+        y la instale. Mientras se descarga, el mismo botón hace de «Cancelar»."""
+        if self._actualizando:
+            self._cancelar_act.set()
+            self._estado("Cancelando…", TEXTO_SUAVE)
+            return
+        r = self._resultado_actual
+        if r is None or r.estado != actualizaciones.NUEVA or r.paquete is None or self._puede_actualizar(r) is not None:
+            return
+        if not self.confirmar(
+            "Actualizar Vislumbra",
+            f"Se descargará la versión {r.ultima} ({self._mb(r.paquete.tamano)} MB), se cerrará Vislumbra y se reemplazarán sus "
+            f"archivos en:\n{self._carpeta}\nTus perfiles y ajustes se conservan. Vislumbra se abrirá de nuevo ya actualizada.\n\n¿Continuar?",
+        ):
+            return
+        self._actualizando = True
+        self._cancelar_act = threading.Event()
+        self.btn_buscar.configure(state="disabled")
+        self.btn_actualizar.configure(text="Cancelar", estilo="normal")
+        self._poner_acciones("progreso")
+        self._progreso(0, r.paquete.tamano)
+        self._estado(f"Descargando la versión {r.ultima}…", TEXTO_SUAVE)
+        threading.Thread(target=self._preparar_en_hilo, args=(r,), name="vislumbra-descarga", daemon=True).start()
+        self._sondeo_act = self.after(100, self._recoger_actualizacion)
+
+    def _preparar_en_hilo(self, r) -> None:
+        """Hilo aparte: descarga y verifica; no toca ningún widget, solo deja mensajes en la cola."""
+        try:
+            carpeta = self._preparar(r, lambda hecho, total: self._cola_act.put(("progreso", hecho, total)), self._cancelar_act.is_set)
+            self._cola_act.put(("listo", carpeta))
+        except Cancelado:
+            self._cola_act.put(("cancelado",))
+        except ErrorPaquete as e:
+            self._cola_act.put(("error", str(e)))
+        except Exception:  # noqa: BLE001 - cualquier fallo inesperado se dice sin romper la ventana
+            self._cola_act.put(("error", "No se pudo preparar la actualización. Inténtalo de nuevo más tarde."))
+
+    def _progreso(self, hecho: int, total: int) -> None:
+        fraccion = min(1.0, hecho / total) if total else 0.0
+        c = self._barra
+        c.delete("all")
+        ancho, alto = int(c.cget("width")), int(c.cget("height"))
+        rect_redondeado(c, 0, 0, ancho, alto, alto / 2, fill=LINEA, outline="")
+        if fraccion > 0:
+            rect_redondeado(c, 0, 0, max(alto, ancho * fraccion), alto, alto / 2, fill=ACENTO, outline="")
+        self.lbl_progreso.configure(text=f"{round(fraccion * 100)} %")
+        if self._resultado_actual is not None:
+            self._estado(f"Descargando la versión {self._resultado_actual.ultima}… {self._mb(hecho)} de {self._mb(total)} MB", TEXTO_SUAVE)
+
+    def _recoger_actualizacion(self) -> None:
+        self._sondeo_act = None
+        ultimo_progreso = None
+        final = None
+        try:
+            while True:
+                mensaje = self._cola_act.get_nowait()
+                if mensaje[0] == "progreso":
+                    ultimo_progreso = mensaje
+                else:
+                    final = mensaje
+                    break
+        except queue.Empty:
+            pass
+        if ultimo_progreso is not None:
+            self._progreso(ultimo_progreso[1], ultimo_progreso[2])
+        if final is None:
+            self._sondeo_act = self.after(100, self._recoger_actualizacion)
+            return
+        if final[0] == "listo":
+            self._estado("Lista. Vislumbra se cerrará y se abrirá de nuevo ya actualizada…", ACENTO)
+            self.update_idletasks()
+            if self._instalar(final[1]):
+                self._cerrar(None)  # la app se cierra para reemplazar sus archivos
+                return
+            self._terminar_actualizacion("No se inició la actualización (cancelada o con un error). Puedes volver a intentarlo.", PELIGRO)
+        elif final[0] == "cancelado":
+            self._terminar_actualizacion("Actualización cancelada.", TEXTO_SUAVE)
+        else:
+            self._terminar_actualizacion(final[1], PELIGRO)
+
+    def _terminar_actualizacion(self, texto: str, color_: str) -> None:
+        """Vuelve la ventana a como estaba antes de empezar a descargar, con un mensaje."""
+        self._actualizando = False
+        self.btn_buscar.configure(state="normal")
+        if self._resultado_actual is not None:
+            self._mostrar(self._resultado_actual)
+        self._estado(texto, color_)
 
     # -- casilla y otros diálogos ----------------------------------------------------------------------------------
     def _al_abrir_cambiado(self) -> None:
@@ -788,12 +925,15 @@ class DialogoAjustes(Dialogo):
         self.focus_force()
 
     def _cerrar(self, valor: object) -> None:
-        if self._sondeo is not None:
-            try:
-                self.after_cancel(self._sondeo)
-            except tk.TclError:
-                pass
-            self._sondeo = None
+        self._cancelar_act.set()  # una descarga en marcha se corta: no se instala nada de una ventana cerrada
+        for atributo in ("_sondeo", "_sondeo_act"):
+            id_ = getattr(self, atributo)
+            if id_ is not None:
+                try:
+                    self.after_cancel(id_)
+                except tk.TclError:
+                    pass
+                setattr(self, atributo, None)
         super()._cerrar(valor)
 
 
@@ -801,8 +941,12 @@ def ajustes(
     raiz: tk.Misc, estado: Estado, al_cambiar: Callable[[], None], *, version: str, comprobar: Callable[[], object],
     ultimo: Callable[[], object], al_resultado: Callable[[object], None], abrir_atajos: Callable[[], None],
     abrir_programas: Callable[[], None], seccion: str | None = "general",
+    puede_actualizar: Callable[[object], str | None] = lambda r: "no está disponible en esta versión",
+    preparar: Callable = lambda r, progreso, cancelado: None, instalar: Callable[[object], bool] = lambda carpeta: False,
+    carpeta_instalacion: str = "",
 ) -> None:
     ejecutar(raiz, DialogoAjustes(
         raiz, estado, al_cambiar, version=version, comprobar=comprobar, ultimo=ultimo, al_resultado=al_resultado,
-        abrir_atajos=abrir_atajos, abrir_programas=abrir_programas, seccion=seccion,
+        abrir_atajos=abrir_atajos, abrir_programas=abrir_programas, seccion=seccion, puede_actualizar=puede_actualizar,
+        preparar=preparar, instalar=instalar, carpeta_instalacion=carpeta_instalacion,
     ))

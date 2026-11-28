@@ -763,3 +763,21 @@ def test_ajustes_se_abre_en_actualizaciones_si_hay_version_nueva(montaje):
     ctl.ultima_actualizacion = ac.Resultado(ac.AL_DIA, "1.2.0", "1.2.0", ac.PAGINA_RELEASES, (n,))
     p.abrir_ajustes()
     assert llamadas[-1]["seccion"] == "general"
+
+
+def test_ajustes_recibe_del_controlador_lo_necesario_para_actualizar(montaje):
+    p, estado, ctl, _ = montaje
+    llamadas = []
+    p.abrir_dialogo_ajustes = lambda *args, **kw: llamadas.append(kw)
+    p.abrir_ajustes()
+    kw = llamadas[0]
+    assert "no está disponible" in kw["puede_actualizar"](object())  # sin soporte en el controlador: se dice, no se rompe
+    assert kw["instalar"]("carpeta") is False and kw["carpeta_instalacion"] == ""
+    ctl.puede_actualizar = lambda r: None
+    ctl.preparar_actualizacion = lambda r, progreso, cancelado: "preparada"
+    ctl.instalar_actualizacion = lambda carpeta: True
+    ctl.carpeta_instalacion = "C:/Prueba"
+    p.abrir_ajustes()
+    kw = llamadas[1]
+    assert kw["puede_actualizar"](1) is None and kw["preparar"](1, None, None) == "preparada" and kw["instalar"]("x") is True
+    assert kw["carpeta_instalacion"] == "C:/Prueba"

@@ -595,6 +595,10 @@ class Panel:
             al_resultado=getattr(c, "recordar_actualizacion", lambda r: None),
             abrir_atajos=self.abrir_atajos, abrir_programas=self.abrir_programas,
             seccion="actualizaciones" if nueva else "general",
+            puede_actualizar=getattr(c, "puede_actualizar", lambda r: "la actualización automática no está disponible en esta versión"),
+            preparar=getattr(c, "preparar_actualizacion", lambda r, progreso, cancelado: None),
+            instalar=getattr(c, "instalar_actualizacion", lambda carpeta: False),
+            carpeta_instalacion=getattr(c, "carpeta_instalacion", ""),
         )
 
     # -- diálogos --------------------------------------------------------------------------------------------------------------

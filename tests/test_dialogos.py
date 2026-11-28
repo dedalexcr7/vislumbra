@@ -458,13 +458,14 @@ def _resultado(estado="nueva", instalada="1.1.5", ultima="1.2.0", notas_larga=Fa
         ac.Novedad(ultima, "2026-12-01", cuerpo, f"https://github.com/dedalexcr7/vislumbra/releases/tag/v{ultima}"),
         ac.Novedad("1.1.0", "2026-11-28", "Panel más fluido.", "https://github.com/dedalexcr7/vislumbra/releases/tag/v1.1.0"),
     )
-    return ac.Resultado(estado, instalada, ultima, novedades[0].url, novedades)
+    paquete = ac.Paquete(f"Vislumbra-{ultima}-windows-x64.zip", novedades[0].url, 22_000_000, "ab" * 32) if estado == "nueva" else None
+    return ac.Resultado(estado, instalada, ultima, novedades[0].url, novedades, paquete)
 
 
 class _Ajustes:
     """Diálogo de ajustes con todo lo de fuera sustituido: cuenta llamadas y guarda lo que ocurre."""
 
-    def __init__(self, ventana, resultado=None, ultimo=None, version="1.1.5", seccion="general"):
+    def __init__(self, ventana, resultado=None, ultimo=None, version="1.1.5", seccion="general", puede=None, preparar=None, instalar=None):
         self.estado = _estado_de_prueba()
         self.llamadas, self.cambios, self.guardados, self.paginas, self.atajos, self.programas = 0, [], [], [], [], []
         self.resultado, self.espera = resultado if resultado is not None else _resultado(), None
@@ -482,7 +483,21 @@ class _Ajustes:
             ultimo=lambda: ultimo, al_resultado=self.guardados.append,
             abrir_pagina=lambda url: self.paginas.append(url) or True, abrir_atajos=lambda: self.atajos.append(1),
             abrir_programas=lambda: self.programas.append(1), seccion=seccion,
+            puede_actualizar=puede or (lambda r: "esta prueba no puede instalar"), preparar=preparar or self._preparar_por_defecto,
+            instalar=instalar or self._instalar_por_defecto, carpeta_instalacion="C:/Prueba/Vislumbra",
         )
+        self.confirmaciones, self.acepta, self.preparadas, self.instaladas = [], True, [], []
+        self.d.confirmar = lambda titulo, mensaje: self.confirmaciones.append((titulo, mensaje)) or self.acepta
+
+    def _preparar_por_defecto(self, r, progreso, cancelado):
+        self.preparadas.append(r)
+        for hecho in (5_000_000, 11_000_000, 22_000_000):
+            progreso(hecho, 22_000_000)
+        return "carpeta-nueva"
+
+    def _instalar_por_defecto(self, carpeta):
+        self.instaladas.append(carpeta)
+        return True
 
     def esperar(self, condicion, segundos=3.0):
         import time
@@ -732,3 +747,180 @@ def test_una_busqueda_en_marcha_sigue_aunque_se_cambie_de_seccion(ajustes):
     assert a.esperar(lambda: a.d.btn_descargar.winfo_manager() != "")  # el resultado llega aunque no se esté viendo
     a.d.items_lateral["actualizaciones"].invocar()
     assert "1.2.0" in a.d.lbl_estado.cget("text")
+
+
+# --- Actualizar ahora: descargar, verificar y reemplazar (fase 8) --------------------------------------------------------
+def con_nueva(a):
+    a.d.items_lateral["actualizaciones"].invocar()
+    a.d.btn_buscar.invocar()
+    assert a.esperar(lambda: a.d.btn_buscar.cget("state") == "normal" and a.llamadas == 1)
+
+
+def test_si_se_puede_actualizar_sola_aparece_actualizar_ahora_y_la_pagina_pasa_a_secundaria(ajustes):
+    a = ajustes(puede=lambda r: None)
+    con_nueva(a)
+    assert a.d.btn_actualizar.winfo_manager() != "" and a.d.btn_actualizar.cget("text") == "Actualizar ahora"
+    assert a.d.btn_descargar.winfo_manager() != "" and a.d.btn_descargar.cget("text") == "Ver en GitHub"
+    assert "No se puede" not in a.d.lbl_estado.cget("text")
+
+
+def test_si_no_se_puede_se_dice_por_que_y_se_ofrece_la_pagina(ajustes):
+    a = ajustes(puede=lambda r: "solo funciona con la versión .exe")
+    con_nueva(a)
+    assert a.d.btn_actualizar.winfo_manager() == ""
+    assert a.d.btn_descargar.cget("text") == "Descargar la versión 1.2.0" and a.d.btn_descargar.winfo_manager() != ""
+    assert "No se puede actualizar sola: solo funciona con la versión .exe" in a.d.lbl_estado.cget("text")
+
+
+def test_la_confirmacion_dice_version_tamano_y_carpeta_y_si_se_rechaza_no_se_descarga(ajustes):
+    a = ajustes(puede=lambda r: None)
+    con_nueva(a)
+    a.acepta = False
+    a.d.btn_actualizar.invocar()
+    titulo, mensaje = a.confirmaciones[0]
+    assert "1.2.0" in mensaje and "21,0 MB" in mensaje and "C:/Prueba/Vislumbra" in mensaje and "perfiles y ajustes se conservan" in mensaje
+    assert a.preparadas == [] and a.instaladas == [] and a.d.btn_actualizar.cget("text") == "Actualizar ahora"
+
+
+def test_actualizar_ahora_descarga_con_progreso_e_instala_y_cierra_la_ventana(ajustes):
+    a = ajustes(puede=lambda r: None)
+    con_nueva(a)
+    a.d.btn_actualizar.invocar()
+    assert a.esperar(lambda: a.instaladas == ["carpeta-nueva"])
+    assert a.preparadas == [a.resultado] and a.d.btn_actualizar.cget("text") in ("Cancelar", "Actualizar ahora")
+    assert a.esperar(lambda: not a.d.winfo_exists())  # la app se cierra para reemplazar sus archivos: la ventana también
+
+
+def test_durante_la_descarga_se_ve_el_progreso_y_el_boton_hace_de_cancelar(ajustes):
+    import threading
+
+    pasos = threading.Event()
+
+    def lenta(r, progreso, cancelado):
+        progreso(11_000_000, 22_000_000)
+        pasos.wait(3)
+        return "carpeta-nueva"
+
+    a = ajustes(puede=lambda r: None, preparar=lenta)
+    con_nueva(a)
+    a.d.btn_actualizar.invocar()
+    assert a.esperar(lambda: "50 %" in a.d.lbl_progreso.cget("text"))
+    assert a.d.btn_actualizar.cget("text") == "Cancelar" and a.d.progreso.winfo_manager() != ""
+    assert a.d.btn_descargar.winfo_manager() == "" and a.d.btn_buscar.cget("state") == "disabled"
+    assert "Descargando" in a.d.lbl_estado.cget("text") and "10,5 de 21,0 MB" in a.d.lbl_estado.cget("text")
+    pasos.set()
+    assert a.esperar(lambda: a.instaladas == ["carpeta-nueva"])
+
+
+def test_cancelar_corta_la_descarga_y_deja_la_ventana_lista_para_reintentar(ajustes):
+    from vislumbra import paquete as pq
+
+    def espera_a_que_cancelen(r, progreso, cancelado):
+        progreso(1_000_000, 22_000_000)
+        while not cancelado():
+            import time
+            time.sleep(0.01)
+        raise pq.Cancelado()
+
+    a = ajustes(puede=lambda r: None, preparar=espera_a_que_cancelen)
+    con_nueva(a)
+    a.d.btn_actualizar.invocar()
+    assert a.esperar(lambda: a.d.btn_actualizar.cget("text") == "Cancelar" and "Descargando" in a.d.lbl_estado.cget("text"))
+    a.d.btn_actualizar.invocar()  # Cancelar
+    assert a.esperar(lambda: a.d.btn_actualizar.cget("text") == "Actualizar ahora")
+    assert "cancel" in a.d.lbl_estado.cget("text").lower() and a.instaladas == [] and a.d.btn_buscar.cget("state") == "normal"
+    assert a.d.progreso.winfo_manager() == "" and a.d.btn_descargar.winfo_manager() != ""
+
+
+@pytest.mark.parametrize("fallo, texto", [
+    ("paquete", "La huella SHA-256 del archivo no coincide"), ("raro", "No se pudo preparar la actualización"),
+])
+def test_un_error_al_descargar_se_dice_y_se_puede_reintentar(ajustes, fallo, texto):
+    from vislumbra import paquete as pq
+
+    def falla(r, progreso, cancelado):
+        raise pq.ErrorPaquete("La huella SHA-256 del archivo no coincide con la que publica GitHub: se descarta.") if fallo == "paquete" else RuntimeError("x")
+
+    a = ajustes(puede=lambda r: None, preparar=falla)
+    con_nueva(a)
+    a.d.btn_actualizar.invocar()
+    assert a.esperar(lambda: texto in a.d.lbl_estado.cget("text"))
+    assert a.d.btn_actualizar.cget("text") == "Actualizar ahora" and a.d.btn_buscar.cget("state") == "normal" and a.instaladas == []
+    a.d.btn_actualizar.invocar()  # se puede volver a intentar
+    assert a.esperar(lambda: len(a.confirmaciones) == 2)
+
+
+def test_si_la_app_no_puede_iniciar_la_actualizacion_la_ventana_sigue_y_lo_dice(ajustes):
+    a = ajustes(puede=lambda r: None, instalar=lambda carpeta: False)
+    con_nueva(a)
+    a.d.btn_actualizar.invocar()
+    assert a.esperar(lambda: "No se inició" in a.d.lbl_estado.cget("text"))
+    assert a.d.winfo_exists() and a.d.btn_actualizar.cget("text") == "Actualizar ahora" and a.d.btn_buscar.cget("state") == "normal"
+
+
+def test_no_se_puede_buscar_mientras_se_descarga(ajustes):
+    import threading
+
+    espera = threading.Event()
+    a = ajustes(puede=lambda r: None, preparar=lambda r, p, c: espera.wait(3) and "carpeta")
+    con_nueva(a)
+    a.d.btn_actualizar.invocar()
+    assert a.esperar(lambda: a.d.btn_actualizar.cget("text") == "Cancelar")
+    a.d.buscar()
+    assert a.llamadas == 1
+    espera.set()
+    a.esperar(lambda: a.instaladas)
+
+
+def test_cerrar_la_ventana_durante_la_descarga_la_cancela_sin_errores(ajustes):
+    import threading
+    import time
+
+    visto = {}
+    parar = threading.Event()
+
+    def lenta(r, progreso, cancelado):
+        while not parar.is_set() and not cancelado():
+            time.sleep(0.01)
+        visto["cancelado"] = cancelado()
+        return "carpeta"
+
+    a = ajustes(puede=lambda r: None, preparar=lenta)
+    con_nueva(a)
+    a.d.btn_actualizar.invocar()
+    assert a.esperar(lambda: a.d.btn_actualizar.cget("text") == "Cancelar")
+    a.d.botones[0].invocar()  # «Cerrar»
+    assert not a.d.winfo_exists()
+    assert a.esperar(lambda: visto.get("cancelado") is True)
+    time.sleep(0.2)
+    assert a.instaladas == []  # no se instala nada de una ventana cerrada
+
+
+def test_la_ventana_no_cambia_de_tamano_al_actualizar(ajustes):
+    import threading
+
+    espera = threading.Event()
+
+    def lenta(r, progreso, cancelado):
+        progreso(11_000_000, 22_000_000)
+        espera.wait(3)
+        raise RuntimeError("x")
+
+    a = ajustes(puede=lambda r: "un motivo bastante largo " * 8, preparar=lenta)
+    a.d.update_idletasks()
+    medida = (a.d.winfo_reqwidth(), a.d.winfo_reqheight())
+    con_nueva(a)  # sin poder actualizar y con un motivo larguísimo
+    a.d.update_idletasks()
+    assert (a.d.winfo_reqwidth(), a.d.winfo_reqheight()) == medida
+    b = ajustes(puede=lambda r: None, preparar=lenta)
+    b.d.update_idletasks()
+    medida_b = (b.d.winfo_reqwidth(), b.d.winfo_reqheight())
+    con_nueva(b)
+    b.d.btn_actualizar.invocar()
+    assert b.esperar(lambda: "50 %" in b.d.lbl_progreso.cget("text"))
+    b.d.update_idletasks()
+    assert (b.d.winfo_reqwidth(), b.d.winfo_reqheight()) == medida_b  # tampoco durante la descarga
+    espera.set()
+    assert b.esperar(lambda: b.d.btn_actualizar.cget("text") == "Actualizar ahora")
+    b.d.update_idletasks()
+    assert (b.d.winfo_reqwidth(), b.d.winfo_reqheight()) == medida_b
