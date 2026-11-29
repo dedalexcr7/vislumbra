@@ -28,7 +28,7 @@ DATOS = [(str(RAIZ / "assets" / "iconos"), "assets/iconos")]  # único recurso q
 EXCLUIR = ["pytest", "keyboard", "_pytest"]
 
 
-def _version_info(descripcion: str = "Vislumbra: brillo, contraste, gamma y color de la pantalla", interno: str = "Vislumbra") -> VSVersionInfo:
+def _version_info(descripcion: str = "Vislumbra", interno: str = "Vislumbra") -> VSVersionInfo:
     """Propiedades del archivo en el Explorador. Sin copyright hasta que el autor decida el nombre (plan, D6)."""
     numeros = tuple((int(n) for n in __version__.split(".")[:3])) + (0,) * (4 - len(__version__.split(".")[:3]))
     cadenas = [
@@ -57,7 +57,8 @@ def _analisis():
 def _exe(analisis, nombre: str, consola: bool):
     return EXE(  # noqa: F821
         PYZ(analisis.pure), analisis.scripts, [], exclude_binaries=True, name=nombre,  # noqa: F821
-        console=consola, icon=str(ICONO), version=_version_info(),
+        console=consola, icon=str(ICONO),
+        version=_version_info("Vislumbra (línea de órdenes)" if consola else "Vislumbra", "vislumbra-cli" if consola else "Vislumbra"),
     )
 
 
