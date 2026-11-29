@@ -2,6 +2,17 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-28 · creación y test (pintado al restaurar, menú Inicio, nombre del `.exe` y prototipo de la fase 9)
+- **I-14 verificado por el autor:** suspendió el equipo y la app siguió funcionando al volver. Era lo único que faltaba de esa incidencia (antes solo había pruebas con dobles).
+- **Pintado al restaurar (commit `f5b586b`):** el arreglo de la 1.2.3 solo cubría volver desde la bandeja. Medido con capturas reales (~100 fotogramas/s, fondo fijo): desde minimizado, de 7 a 10 fotogramas con el marco y los recuadros vacíos, también al restaurar «en crudo» (botón de la barra de tareas). Ahora el panel queda a opacidad 0 al minimizarse (comprobación cada 250 ms en `_tick`, más una a los 150 ms de pulsar minimizar) y se revela al pintarse (`<Map>`). **No se usa `<Unmap>`:** Tk lo lanza dentro de la propia llamada de Windows y Python se cierra de golpe (error del GIL); lo cazaron las pruebas. Con el código real: 0 fotogramas a medias en 4 restauraciones en crudo, 2 con `mostrar()` y 1 desde la bandeja. **Sin verificar:** que el autor lo vea fluido con el `.exe` real y sus 3 monitores.
+- **Menú Inicio (commit `f3c8dff`):** `vislumbra/menu_inicio.py` y casilla «Mostrar Vislumbra en el menú Inicio» en Ajustes → General: crea `Vislumbra.lnk` en la carpeta de programas del menú Inicio del usuario (sin registro; con el `.exe` abre el panel). Windows no deja fijarla sola al panel de Inicio: el texto explica «Anclar a Inicio» con clic derecho. **Sin verificar:** que aparezca en la búsqueda de Inicio del autor (no se creó el acceso real).
+- **Nombre del `.exe`:** el menú del clic derecho de la barra de tareas mostraba la descripción larga del archivo («Vislumbra: brillo, contraste, gamma y color de la pantalla»). `herramientas/vislumbra.spec` la deja en «Vislumbra» (la CLI, «Vislumbra (línea de órdenes)»). **Hace falta recompilar** para verlo.
+- **Por qué salía «Python»:** el acceso de «Iniciar con Windows» apuntaba a `.venv\Scripts\pythonw.exe -m vislumbra --oculto` (lo creó la versión de Python), así que lo que corría era Python y no el `.exe`. Para cambiarlo: salir, abrir `Vislumbra.exe` y desmarcar y marcar «Iniciar con Windows».
+- **Fase 9 (desconectar pantallas), solo plan y prototipo:** `docs/plan-fase-9.md` con las decisiones del autor (casillas instantáneas; atajo de apagado múltiple opcional en Ajustes → Avanzado con cuenta atrás de 5 s; pantalla interna incluida; 1.3.0). Con `SetDisplayConfig` sin guardar en la base de datos: la validación (`SDC_VALIDATE`) acepta quitar la interna o la HDMI y **rechaza quitar la principal (error 87)**: hay que recolocar. **Prueba real:** se apagó la `LG HD` 15 s y se reconectó sola; las 3 pantallas volvieron activas y en las mismas posiciones. **Solo lo vio el autor:** que se apagara y volviera, qué pasó con las ventanas. **Abierta (D6):** qué pantalla queda encendida con el atajo de apagar todas.
+- **`REGISTRO.md`:** la copia local sin commitear era una versión vieja que habría borrado 15 entradas; se restauró desde `HEAD` y se recuperó solo la entrada de las ideas de captura (copia previa guardada fuera del repositorio).
+- **Verificado por ejecución:** `pytest -q` 1167 en verde y 6 saltadas. **Sin publicar:** nada de esto está en una release ni recompilado.
+- **Siguiente:** responder D6; probar la pantalla interna y la principal con el autor delante; después construir (`pantallas.py`, casillas, atajo). Aparte: recompilar y publicar (1.2.4 o 1.3.0) para el pintado, el menú Inicio y el nombre.
+
 ## 2026-11-28 · publicación (1.2.3)
 - **Hecho:** release **v1.2.3** con `Vislumbra-1.2.3-windows-x64.zip` (29.9 MB; SHA-256 `f316ad07…497f`, completo en las notas): el panel aparece ya pintado al volver a mostrarlo desde la bandeja. README al día.
 - **Para qué:** el autor, con la 1.2.2 instalada, quiere ver el aviso de versión nueva al abrir (casilla «Buscar al abrir la app») y probar «Actualizar ahora» de punta a punta.
@@ -158,6 +169,17 @@ Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesi
 - **A probar en la sesión de test de la fase 3:** la lista de `docs/plan-fase-3.md` §7.
 - **Decisión del autor:** no probar los atajos por ahora y pasar a planificar el `.exe`. Por tanto **ninguna combinación se ha pulsado de verdad** (ni la emergencia con Ctrl+Alt+0): solo está verificado que Windows las tiene registradas, que `WM_HOTKEY` simulado llega y que la lógica funciona con dobles. La lista de comprobación (`docs/plan-fase-3.md` §7) queda pendiente, y conviene hacerla antes de dar los atajos por buenos o de publicar.
 - **Siguiente:** sesión de planificación del `.exe` (fase 6), que ya cuenta con que no hay `keyboard`; los atajos y la emergencia por teclado se añaden a su lista de pruebas con el ejecutable.
+
+## 2026-11-27 · planificación (ideas guardadas: captura en directos, saturación y confianza)
+- **Hecho:** solo notas, en `docs/ideas-captura-saturacion-y-confianza.md`. No se ejecutó nada ni se tocó la gamma ni el código.
+- **Contenido:**
+  - El autor probó con Discord y con grabación de pantalla, y el ajuste de Vislumbra no se ve.
+  - Quiere que los espectadores de un streamer que usa RivaTuner 2.24c lo vean.
+  - Hipótesis y 3 pruebas pendientes, entre ellas preguntar al streamer cómo captura.
+  - Opciones: exportar valores equivalentes para OBS, o un prototipo de la API de Magnificación (que también serviría para la saturación).
+  - Licencia GPLv3 recomendada, con Store más adelante, y publicar SHA-256 y VirusTotal.
+- **Sin verificar:** si en el caso del streamer sí se ve y por qué; si `MagSetFullscreenColorEffect` se ve en captura y funciona por monitor y en pantalla completa; requisitos de la Store.
+- **Siguiente:** el orden sugerido está al final de esa nota.
 
 ## 2026-11-27 · planificación (fase 3: atajos globales)
 - **Hecho:** plan de la fase 3 aprobado por el autor y guardado en `docs/plan-fase-3.md`. Las ocho decisiones de §9 se aprobaron con la opción recomendada. `PLAN.md` actualizado (fase 3, archivos `atajos.py` y `teclado.py`, mecanismo y riesgos).
