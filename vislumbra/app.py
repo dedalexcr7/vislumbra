@@ -27,11 +27,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import (
-    __version__, actualizaciones, arranque, atajos, bitacora, display, energia, instalacion as instalacion_mod, menu_inicio as menu_inicio_mod, paquete, perfiles, procesos,
+    __version__, actualizaciones, arranque, atajos, bitacora, display, energia, instalacion as instalacion_mod, menu_inicio as menu_inicio_mod, pantallas, paquete, perfiles, procesos,
     programas, sistema, teclado, tray,
 )
 from .aplicador import Aplicador, Aviso
-from .estado import Estado
+from .estado import Estado, PestanaApagada
 from .panel import AVISO, PELIGRO, TEXTO_SUAVE, Panel
 
 NOMBRE_PETICION = "peticion.txt"
@@ -65,6 +65,7 @@ class App:
         oculto: bool = False,
         arranque=arranque,
         menu_inicio=menu_inicio_mod,
+        gestor_pantallas: pantallas.Pantallas | None = None,
         leer_procesos: Callable[[], frozenset[str]] = procesos.nombres_en_ejecucion,
         leer_ventanas: Callable[[frozenset[str]], dict[str, str]] = procesos.monitores_de_ventanas,
         intervalo_procesos: float = 1.0,
@@ -90,6 +91,9 @@ class App:
         self._oculto = oculto  # al iniciar sesión: solo el icono, sin abrir el panel
         self._arranque = arranque
         self._menu_inicio = menu_inicio
+        self._cambio_propio_hasta = 0.0
+        # Apagar y encender pantallas (fase 9): su estado vive junto a la configuración, no en el repositorio.
+        self._pantallas = gestor_pantallas or pantallas.Pantallas(None if ruta_config is None else Path(ruta_config).with_name(pantallas.NOMBRE_ARCHIVO))
         self._arranque_activo = False
         self._leer_procesos, self._intervalo_procesos = leer_procesos, intervalo_procesos
         self._leer_ventanas = leer_ventanas
@@ -151,6 +155,7 @@ class App:
     def _montar(self) -> None:
         conf, avisos = perfiles.cargar(self.ruta_config)
         self.avisos_arranque = list(avisos)
+        self._reconectar_pendientes()
         monitores = self._listar()
         if not monitores:
             raise display.MonitorNoEncontrado("no se ha encontrado ningún monitor activo.")
@@ -160,6 +165,7 @@ class App:
         self.sesion = self._crear_sesion(monitores)
         self.sesion.iniciar()
         self.estado = Estado(conf, monitores)
+        self._sincronizar_apagadas()
         if self._raiz_dada is None:
             sistema.activar_dpi()
             sistema.id_de_aplicacion()  # la barra de tareas agrupa y muestra el icono de Vislumbra, también con Python
@@ -396,8 +402,59 @@ class App:
             return str(err)
         return None
 
+    # -- apagar y encender pantallas (fase 9) ---------------------------------------------------------------------------------
+    def poner_pantalla(self, clave: str, encendida: bool) -> str | None:
+        """Casilla de una pestaña de monitor: lo enciende o lo apaga al instante, sin confirmación. ``None`` si salió bien; si
+        no, el motivo, que el panel muestra. La última pantalla activa nunca se apaga (lo comprueba ``pantallas``)."""
+        try:
+            if encendida:
+                self._pantallas.encender(clave)
+            else:
+                m = next((m for m in self.sesion.monitores if m.clave == clave), None)
+                if m is None:
+                    return "Ese monitor ya no está activo."
+                try:
+                    self.sesion.restaurar(solo=[m.numero])  # su rampa original, antes de apagarlo
+                except display.ErrorPantalla as e:
+                    self._registrar(f"No se pudo restaurar la rampa del monitor {m.numero} antes de apagarlo: {e}")
+                self._pantallas.apagar(m.dispositivo, clave, m.nombre or f"Monitor {m.numero}")
+        except pantallas.ErrorPantallas as err:
+            return str(err)
+        finally:
+            self._pantallas_cambiaron()
+        return None
+
+    def _pantallas_cambiaron(self) -> None:
+        self._cambio_propio_hasta = self._reloj() + 3.0  # el aplicador puede avisar de este mismo cambio un instante después
+        self._sincronizar_apagadas()
+        self._recrear_sesion(avisar=False)
+
+    def _sincronizar_apagadas(self) -> None:
+        self.estado.actualizar_apagadas([PestanaApagada(p.clave, p.nombre) for p in self._pantallas.apagadas()])
+
+    def _reconectar_pendientes(self, motivo: str = "") -> bool:
+        """Vuelve a encender lo que Vislumbra apagó y no llegó a reconectar (la app murió, o emergencia o ``--reset``)."""
+        try:
+            if not self._pantallas.hay_pendientes():
+                return False
+            self._pantallas.encender_todo()
+        except pantallas.ErrorPantallas as e:
+            self._registrar(f"No se pudieron reconectar las pantallas: {e}")
+            self.avisos_arranque.append(f"No se pudieron volver a encender las pantallas apagadas: {e}")
+            return False
+        self._registrar("Pantallas apagadas por Vislumbra: vueltas a encender." + (f" ({motivo})" if motivo else ""))
+        if motivo:
+            return True
+        self.avisos_arranque.append("Se volvieron a encender las pantallas que Vislumbra tenía apagadas (la app no llegó a reconectarlas).")
+        return True
+
+    def _reconectar_y_refrescar(self, motivo: str) -> None:
+        if self._reconectar_pendientes(motivo):
+            self._pantallas_cambiaron()
+
     def _desactivar_por_reset(self) -> None:
         """``--reset`` desde la terminal: la app suelta la pantalla y se queda desactivada."""
+        self._reconectar_y_refrescar("--reset")
         self.estado.poner_activo(False)
         self._refrescar_todo()
         self.panel.mensaje("Desactivado por --reset: pantalla original. Pulsa «Activo» para volver a aplicar.", AVISO, 20)
@@ -432,6 +489,12 @@ class App:
         if a.tipo == "aplicado":
             return
         if a.tipo == "monitores":
+            if self._reloj() < self._cambio_propio_hasta:  # lo que acabamos de cambiar con una casilla ya está atendido
+                try:
+                    if Aplicador._firma(self._listar()) == Aplicador._firma(self.sesion.monitores):
+                        return
+                except (display.ErrorPantalla, OSError):
+                    pass
             self._recrear_sesion()
             return
         color_ = PELIGRO if a.tipo in ("rechazo", "error") else AVISO
@@ -440,7 +503,7 @@ class App:
         if a.tipo == "conflicto" and self.bandeja is not None:
             self.bandeja.avisar("Conflicto con otra herramienta de color", a.mensaje)
 
-    def _recrear_sesion(self) -> None:
+    def _recrear_sesion(self, avisar: bool = True) -> None:
         """Cambió la lista de monitores (o hay que recuperarse de una suspensión): se restaura lo que se pueda y se
         vuelve a empezar con la lista nueva. Si Windows aún no tiene las pantallas listas, la app queda en pausa y
         **lo reintenta sola** cada pocos segundos (I-14: antes se quedaba parada para siempre)."""
@@ -481,6 +544,8 @@ class App:
         self._crear_aplicador()
         self._refrescar_todo()
         self._registrar(f"Sesión recreada con {len(monitores)} monitor(es).")
+        if not avisar:
+            return
         self.panel.mensaje("Cambió la lista de monitores: se han vuelto a aplicar los perfiles.", AVISO, 15)
         if self.bandeja is not None:
             self.bandeja.avisar("Cambió la lista de monitores", "Vislumbra ha vuelto a aplicar los perfiles guardados.")
@@ -807,7 +872,9 @@ class App:
             self.bandeja.avisar(atajos.Atajos.etiqueta(clave), f"Perfil activo: {self.estado.activo}")
 
     def _atender_emergencia(self) -> None:
-        """Hilo principal, tras ``Aplicador.emergencia()``: la interfaz se pone al día (Activo apagado) y se avisa siempre."""
+        """Hilo principal, tras ``Aplicador.emergencia()``: la interfaz se pone al día (Activo apagado) y se avisa siempre.
+        Si había pantallas apagadas, también se vuelven a encender todas."""
+        self._reconectar_y_refrescar("emergencia")
         self.estado.poner_activo(False)
         if self.aplicador is not None:
             self.aplicador.reanudar()
@@ -908,6 +975,7 @@ class App:
             paso("parar el aplicador", self.aplicador.parar)
         if self.sesion is not None:
             paso("restaurar la pantalla", self.sesion.cerrar)
+        paso("volver a encender las pantallas apagadas", self._pantallas.encender_todo)  # al cerrar, todo vuelve a la normalidad
         if self.bandeja is not None:
             paso("quitar el icono de la bandeja", self.bandeja.detener)
             self.bandeja = None

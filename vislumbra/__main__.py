@@ -16,7 +16,7 @@ import re
 import sys
 import time
 
-from . import __version__, bitacora, color, display, perfiles
+from . import __version__, bitacora, color, display, pantallas, perfiles
 
 OK, ERROR_VALOR, ERROR_USO, ERROR_PANTALLA = 0, 1, 2, 3
 INTERRUMPIDO = 130  # Ctrl+C fuera de la espera
@@ -239,14 +239,25 @@ def _simular(rampa: color.Rampa) -> int:
     return OK
 
 
+def _reconectar_pantallas() -> None:
+    """Si Vislumbra dejó pantallas apagadas (la app murió), las vuelve a encender. No hace nada si no hay."""
+    try:
+        gestor = pantallas.Pantallas()
+        if gestor.hay_pendientes() and gestor.encender_todo():
+            print("Las pantallas que Vislumbra tenía apagadas se han vuelto a encender.")
+    except pantallas.ErrorPantallas as e:
+        print(f"Aviso: no se pudieron volver a encender las pantallas: {e}", file=sys.stderr)
+
+
 def _reiniciar(a: argparse.Namespace) -> int:
-    monitores = display.elegir_monitores("todos" if a.monitor is None else a.monitor, display.listar_monitores())
     if _hay_app():  # que suelte la pantalla antes: si no, podría devolver su rampa original después
         from .app import ESPERA_RESET_MS, pedir_desactivar
 
         if pedir_desactivar():
             _dormir(ESPERA_RESET_MS / 1000)
             print("La app Vislumbra que estaba abierta se ha desactivado (actívala de nuevo con «Activo»).")
+    _reconectar_pantallas()  # antes de listar los monitores: así entran también los que estaban apagados
+    monitores = display.elegir_monitores("todos" if a.monitor is None else a.monitor, display.listar_monitores())
     display.restaurar_identidad(monitores)
     print(f"Rampa neutra aplicada {_destino(monitores)}.")
     print("Nota: --reset aplica siempre la identidad; no puede conocer una rampa "

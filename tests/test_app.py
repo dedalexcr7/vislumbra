@@ -39,6 +39,7 @@ class SesionFalsa:
         self.originales = {m.numero: list(IDENTIDAD) for m in ms}
         self.modificados = []
         self.cerrada = 0
+        self.restauradas: list = []  # los ``solo`` con que se pidió ``restaurar``
         self.iniciada = False
 
     def iniciar(self):
@@ -47,6 +48,11 @@ class SesionFalsa:
     def cerrar(self):
         self.cerrada += 1
         for n in self.pantalla:
+            self.pantalla[n] = list(self.originales[n])
+
+    def restaurar(self, solo=None):
+        self.restauradas.append(None if solo is None else list(solo))
+        for n in (self.pantalla if solo is None else solo):
             self.pantalla[n] = list(self.originales[n])
 
     def originales_modificados(self):
@@ -81,6 +87,46 @@ class ArranqueFalso:
 
     def desactivar(self):
         self.activado = False
+
+
+class PantallasFalsas:
+    """Apagar y encender pantallas simulado: estas pruebas nunca tocan las pantallas de verdad."""
+
+    def __init__(self):
+        self.apagadas_: dict[str, object] = {}
+        self.error = None  # el mensaje con el que falla la siguiente operación
+        self.llamadas: list[tuple] = []
+        self.al_cambiar = None  # lo que debe pasar con la lista de monitores (la pone el entorno)
+
+    def apagadas(self):
+        return list(self.apagadas_.values())
+
+    def hay_pendientes(self):
+        return bool(self.apagadas_)
+
+    def apagar(self, gdi, clave, nombre):
+        self.llamadas.append(("apagar", gdi, clave, nombre))
+        if self.error:
+            raise app_mod.pantallas.ErrorPantallas(self.error)
+        self.apagadas_[clave] = app_mod.pantallas.Apagada(clave, gdi, nombre)
+        if self.al_cambiar:
+            self.al_cambiar()
+
+    def encender(self, clave):
+        self.llamadas.append(("encender", clave))
+        if self.error:
+            raise app_mod.pantallas.ErrorPantallas(self.error)
+        self.apagadas_.pop(clave, None)
+        if self.al_cambiar:
+            self.al_cambiar()
+
+    def encender_todo(self):
+        self.llamadas.append(("encender_todo",))
+        hubo = bool(self.apagadas_)
+        self.apagadas_.clear()
+        if hubo and self.al_cambiar:
+            self.al_cambiar()
+        return hubo
 
 
 class GestorFalso:
@@ -160,6 +206,7 @@ class Entorno:
         self.ventana = ventana
         self.apps: list[App] = []
         self.arranque = ArranqueFalso()
+        self.pantallas = PantallasFalsas()
         self.menu_inicio = ArranqueFalso()  # el acceso del menú Inicio tiene la misma interfaz: tampoco toca la carpeta real
         self.gestores: list[GestorFalso] = []
         self.procesos: frozenset[str] = frozenset()
@@ -257,7 +304,7 @@ class Entorno:
             raiz=ventana or self.ventana, ruta_config=self.ruta_config, ruta_peticion_=self.ruta_peticion,
             listar=self.listar, leer=self.leer, crear_sesion=self.crear_sesion,
             prefijo_sistema=self.prefijo, con_bandeja=False, intervalo_vigilancia=0.05,
-            oculto=oculto, arranque=self.arranque, menu_inicio=self.menu_inicio, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
+            oculto=oculto, arranque=self.arranque, menu_inicio=self.menu_inicio, gestor_pantallas=self.pantallas, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
             crear_energia=self.crear_energia, reintento_ms=20, espera_comprobacion_ms=20,
             comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
@@ -1651,3 +1698,116 @@ def test_si_falla_el_menu_inicio_se_devuelve_el_motivo_y_nada_cambia(entorno):
     entorno.menu_inicio.falla = True
     assert "no se pudo crear" in a.poner_menu_inicio(True)
     assert not entorno.menu_inicio.activado
+
+
+# --- Apagar y encender pantallas con las casillas (fase 9) ------------------------------------------------------------------
+def conectar_lista(entorno):
+    """Lo que Windows haría: al apagar o encender, la lista de monitores activos cambia."""
+    todos = list(entorno.ms)
+
+    def al_cambiar():
+        entorno.ms = [m for m in todos if m.clave not in entorno.pantallas.apagadas_]
+
+    entorno.pantallas.al_cambiar = al_cambiar
+    return todos
+
+
+def test_apagar_un_monitor_con_su_casilla_actualiza_la_lista_sin_avisos(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    antes = len(entorno.sesiones)
+    assert a.poner_pantalla("clave-3", False) is None
+    assert entorno.pantallas.llamadas[-1] == ("apagar", r"\\.\PRUEBA3", "clave-3", "Monitor 3")
+    assert [m.numero for m in a.estado.monitores] == [1, 2] and [p.clave for p in a.estado.apagadas] == ["clave-3"]
+    assert len(entorno.sesiones) == antes + 1  # sesión nueva con los monitores que quedan
+    assert a.panel.lbl_aviso.cget("text") == ""  # lo hizo el usuario: sin avisos de «cambió la lista de monitores»
+
+
+def test_antes_de_apagar_se_restaura_la_rampa_de_ese_monitor(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    primera = a.sesion
+    a.poner_pantalla("clave-3", False)
+    assert primera.restauradas == [[3]]
+
+
+def test_encender_vuelve_a_poner_el_monitor_y_conserva_su_perfil_fijo(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.estado.fijar_monitor(3, "Código")
+    a.poner_pantalla("clave-3", False)
+    assert a.poner_pantalla("clave-3", True) is None
+    assert [m.numero for m in a.estado.monitores] == [1, 2, 3] and not a.estado.apagadas
+    assert a.estado.perfil_de_monitor(3).nombre == "Código"
+
+
+def test_si_no_se_puede_apagar_se_devuelve_el_motivo_y_nada_cambia(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    entorno.pantallas.error = "No se puede apagar la última pantalla activa."
+    assert "última" in a.poner_pantalla("clave-3", False)
+    assert [m.numero for m in a.estado.monitores] == [1, 2, 3] and not a.estado.apagadas
+
+
+def test_un_monitor_que_ya_no_esta_activo_da_error(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    assert "ya no está" in a.poner_pantalla("clave-9", False)
+
+
+def test_al_cerrar_la_app_se_vuelven_a_encender_las_pantallas(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.poner_pantalla("clave-3", False)
+    a._parar_todo()
+    assert ("encender_todo",) in entorno.pantallas.llamadas and not entorno.pantallas.apagadas_
+
+
+def test_al_abrir_si_quedaron_pantallas_apagadas_se_reconectan_y_se_avisa(entorno):
+    entorno.pantallas.apagadas_["clave-3"] = app_mod.pantallas.Apagada("clave-3", "2.0.1", "LG HD")
+    a = entorno.nueva()
+    a.iniciar()
+    assert not entorno.pantallas.apagadas_ and not a.estado.apagadas
+    assert any("volvieron a encender" in t for t in a.avisos_arranque)
+    assert "volvieron a encender" in a.panel.lbl_aviso.cget("text")
+
+
+def test_la_emergencia_tambien_reconecta_las_pantallas(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.poner_pantalla("clave-3", False)
+    a._atender_emergencia()
+    assert not entorno.pantallas.apagadas_ and [m.numero for m in a.estado.monitores] == [1, 2, 3] and not a.estado.apagadas
+
+
+def test_reset_desde_la_terminal_con_la_app_abierta_tambien_las_reconecta(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.poner_pantalla("clave-3", False)
+    a._desactivar_por_reset()
+    assert not entorno.pantallas.apagadas_ and not a.estado.apagadas
+
+
+def test_un_aviso_de_monitores_justo_despues_de_apagar_no_recrea_otra_vez(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.poner_pantalla("clave-3", False)
+    n = len(entorno.sesiones)
+    a._atender_aviso(app_mod.Aviso("monitores", "Cambió la lista de monitores."))  # el aplicador avisa del mismo cambio
+    assert len(entorno.sesiones) == n
+
+
+def test_la_app_guarda_el_estado_de_las_pantallas_junto_a_la_configuracion(entorno, tmp_path):
+    from vislumbra import pantallas as mod
+    assert mod.NOMBRE_ARCHIVO == "pantallas.json"
+    a = App(raiz=entorno.ventana, ruta_config=tmp_path / "config.json", ruta_peticion_=entorno.ruta_peticion, listar=entorno.listar,
+            leer=entorno.leer, crear_sesion=entorno.crear_sesion, prefijo_sistema=entorno.prefijo, con_bandeja=False)
+    assert a._pantallas.ruta == tmp_path / "pantallas.json"

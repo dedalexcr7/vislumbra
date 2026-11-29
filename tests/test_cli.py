@@ -65,8 +65,22 @@ def configuracion_de_prueba():
     return c
 
 
+class PantallasCli:
+    pendientes = False
+    reconectadas = 0
+
+    def hay_pendientes(self):
+        return PantallasCli.pendientes
+
+    def encender_todo(self):
+        PantallasCli.reconectadas += 1
+        PantallasCli.pendientes = False
+        return True
+
+
 @pytest.fixture(autouse=True)
 def pantalla_falsa(monkeypatch):
+    PantallasCli.pendientes, PantallasCli.reconectadas = False, 0
     SesionFalsa.creadas, SesionFalsa.sin_coincidir = [], []
     SesionFalsa.modificados, SesionFalsa.fallo = [], None
     AppFalsa.abierta, AppFalsa.abiertas, AppFalsa.desactivaciones = False, 0, 0
@@ -75,6 +89,7 @@ def pantalla_falsa(monkeypatch):
     monkeypatch.setattr(cli, "_hay_app", lambda: AppFalsa.abierta)
     monkeypatch.setattr(cli, "_abrir_app", lambda oculto=False: (setattr(AppFalsa, "abiertas", AppFalsa.abiertas + 1), AppFalsa.ocultos.append(oculto), 0)[2])
     monkeypatch.setattr(cli, "_dormir", AppFalsa.esperas.append)
+    monkeypatch.setattr(cli.pantallas, "Pantallas", lambda *a, **k: PantallasCli())  # nunca las pantallas ni el archivo reales
     monkeypatch.setattr(app_mod, "pedir_perfil", lambda peticion, *a, **k: AppFalsa.peticiones.append(peticion) or True)
     monkeypatch.setattr(app_mod, "pedir_desactivar", lambda *a, **k: setattr(AppFalsa, "desactivaciones", AppFalsa.desactivaciones + 1) or True)
     monkeypatch.setattr(perfiles, "cargar", lambda *a, **k: (configuracion_de_prueba(), []))  # nunca el %APPDATA% real
@@ -440,3 +455,15 @@ def test_oculto_abre_la_app_solo_con_el_icono(capsys):
 def test_oculto_no_se_mezcla_con_otras_opciones(capsys, extra):
     codigo, _, err = ejecutar(capsys, "--oculto", *extra)
     assert codigo == 2 and "--oculto solo se usa" in err and AppFalsa.abiertas == 0
+
+
+# --- --reset y las pantallas apagadas (fase 9) ---------------------------------------------------------------------------------
+def test_reset_vuelve_a_encender_las_pantallas_que_vislumbra_apago(capsys, pantalla_falsa):
+    PantallasCli.pendientes = True
+    codigo, out, _ = ejecutar(capsys, "--reset")
+    assert codigo == 0 and PantallasCli.reconectadas == 1 and "vuelto a encender" in out
+
+
+def test_reset_sin_pantallas_apagadas_no_toca_nada_mas(capsys, pantalla_falsa):
+    codigo, out, _ = ejecutar(capsys, "--reset")
+    assert codigo == 0 and PantallasCli.reconectadas == 0 and "vuelto a encender" not in out
