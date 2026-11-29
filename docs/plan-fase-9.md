@@ -1,6 +1,6 @@
 # Plan de la fase 9 · Desconectar y volver a conectar pantallas
 
-Estado: **propuesta, pendiente del OK del autor. No se ha implementado ni se ha cambiado ninguna pantalla.** Pedido del autor: poder «apagar» pantallas desde Vislumbra, por monitor. Parte de las decisiones ya anotadas en `PLAN.md` («Desconectar y volver a conectar pantallas»: casilla en cada pestaña de monitor, al cerrar todo vuelve a la normalidad, descartado el atajo de apagar todas las señales).
+Estado: **casillas implementadas (29-nov), sin probar en pantalla real; falta el atajo de apagado múltiple (D6).** Pedido del autor: poder «apagar» pantallas desde Vislumbra, por monitor. Parte de las decisiones ya anotadas en `PLAN.md` («Desconectar y volver a conectar pantallas»: casilla en cada pestaña de monitor, al cerrar todo vuelve a la normalidad, descartado el atajo de apagar todas las señales).
 
 Es un **cambio de la configuración de pantallas del sistema**, así que la regla del proyecto exige OK explícito antes de ejecutarlo de verdad. Este plan dice qué se pide aprobar, qué se comprobó ya y qué riesgo no desaparece.
 
