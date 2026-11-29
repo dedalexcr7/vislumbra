@@ -122,6 +122,8 @@ def _perfil_de_json(d) -> Perfil:
     temperatura = _numero(d.get("temperatura", color.TEMPERATURA_NEUTRA), f"«{nombre}»: la temperatura")
     return Perfil(nombre, Ajuste(leidos["r"], leidos["g"], leidos["b"], temperatura), vinculado)
 
+MAX_NOMBRE_MONITOR = 24  # caracteres del nombre que el usuario pone a un monitor
+
 
 @dataclass
 class Configuracion:
@@ -134,6 +136,7 @@ class Configuracion:
     atajos: Atajos = field(default_factory=Atajos.por_defecto)  # atajos de teclado globales
     actualizaciones_al_abrir: bool = False  # casilla de Ajustes: buscar versión nueva al abrir la app (desmarcada por defecto)
     apagado_multiple: bool = False  # casilla de Ajustes → Avanzado: activa el atajo de apagar las demás pantallas (desmarcada por defecto)
+    monitores_visibles: dict[str, dict] = field(default_factory=dict)  # clave -> {"numero": n, "nombre": ""}: cómo se llama cada monitor y su lugar
     avisos_lectura: list[str] = field(default_factory=list, repr=False, compare=False)  # lo que se descartó al leer
 
     # -- consulta
@@ -284,6 +287,7 @@ class Configuracion:
                     else {"asignacion": ASIGNACION_FIJO, "perfil": v})
                 for k, v in self.monitores.items()
             },
+            "monitores_visibles": {k: {"numero": v["numero"], "nombre": v["nombre"]} for k, v in self.monitores_visibles.items()},
         }
 
     @classmethod
@@ -327,6 +331,17 @@ class Configuracion:
             if conf.existe(d["perfil"]) and not any(a.exe == exe for a in conf.programas):
                 conf.programas.append(Asociacion(exe, conf.obtener(d["perfil"]).nombre, normalizar_alcance(d.get("alcance"))))
         conf.atajos, conf.avisos_lectura = Atajos.de_json(datos.get("atajos"), perfiles=conf.nombres())
+        visibles = datos.get("monitores_visibles", {})  # opcional: lo ilegible se ignora con un aviso
+        if isinstance(visibles, dict):
+            for clave, v in visibles.items():
+                numero = v.get("numero") if isinstance(v, dict) else None
+                nombre = v.get("nombre", "") if isinstance(v, dict) else None
+                if isinstance(clave, str) and isinstance(numero, int) and not isinstance(numero, bool) and 1 <= numero <= 99 and isinstance(nombre, str):
+                    conf.monitores_visibles[clave] = {"numero": numero, "nombre": nombre.strip()[:MAX_NOMBRE_MONITOR]}
+                else:
+                    conf.avisos_lectura.append("El nombre o el lugar de un monitor del archivo de configuración no es válido: se ignora.")
+        else:
+            conf.avisos_lectura.append("Los nombres de monitores del archivo de configuración no tenían el formato esperado.")
         if "ajustes" in datos:  # opcional (sigue siendo la versión 1): lo ilegible se ignora con un aviso
             ajustes = datos["ajustes"]
             valor = ajustes.get("actualizaciones_al_abrir", False) if isinstance(ajustes, dict) else None

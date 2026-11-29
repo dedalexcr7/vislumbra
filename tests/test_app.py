@@ -1865,3 +1865,14 @@ def test_cerrar_la_app_durante_la_cuenta_atras_la_cancela_y_no_apaga_nada(entorn
     assert a._cuenta_en_marcha is None
     time.sleep(0.2)
     assert not entorno.pantallas.apagadas_
+
+
+def test_al_apagar_con_la_casilla_el_nombre_que_se_guarda_es_el_visible(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.estado.renombrar_monitor("clave-3", "Derecha")
+    a.poner_pantalla("clave-3", False)
+    assert entorno.pantallas.llamadas[-1][3] == "Derecha"  # nunca «Generic PnP Monitor»
+    assert a.estado.nombre_visible("clave-3") == "Derecha"
+    assert a.estado.conf_persistible().monitores_visibles["clave-3"]["nombre"] == "Derecha"

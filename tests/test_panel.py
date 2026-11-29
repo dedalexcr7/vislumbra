@@ -1042,7 +1042,7 @@ def test_un_monitor_apagado_sigue_como_pestana_atenuada_y_se_enciende_con_su_cas
     p.refrescar()
     assert len(pestanas(p)) == 3 and set(p._casillas) == {1, 2, "m-3"}
     marco, lbl_titulo, lbl_sub = p._pestanas["m-3"]
-    assert lbl_titulo.cget("text") == "LG HD" and lbl_sub.cget("text") == "apagado" and p._casillas["m-3"][0].get() is False
+    assert lbl_titulo.cget("text") == "Monitor 3" and lbl_sub.cget("text") == "apagado" and p._casillas["m-3"][0].get() is False  # conserva su nombre y su lugar
     estado.mirar(1)
     marco.event_generate("<Button-1>")  # pulsar la pestaña apagada no la elige para editar
     assert estado.mirado == 1
@@ -1080,10 +1080,70 @@ def test_refrescar_no_recrea_las_pestanas_con_apagados(montaje):
     assert pestanas(p) == antes
 
 
-def test_un_nombre_de_monitor_apagado_muy_largo_se_recorta(montaje):
+def test_un_nombre_propio_muy_largo_se_recorta_en_la_pestana(montaje):
     p, estado, *_ = montaje
     estado.actualizar_monitores(MONS[:2])
-    estado.actualizar_apagadas([PestanaApagada("m-3", "Un monitor con un nombre larguísimo que no cabe " * 3)])
+    estado.actualizar_apagadas([PestanaApagada("m-3", "LG HD")])
+    estado.renombrar_monitor("m-3", "W" * 24)
     p.refrescar()
     texto = p._pestanas["m-3"][1].cget("text")
-    assert texto.endswith("…") and len(texto) < 60
+    assert texto.endswith("…") and len(texto) < 24  # no cabe en 4 pestañas: se recorta (el nombre real no cambia)
+    assert estado.nombre_visible("m-3") == "W" * 24
+
+
+# --- Nombres y lugares fijos de los monitores; clic derecho → Renombrar --------------------------------------------------------------
+def test_al_apagar_un_monitor_los_demas_conservan_su_nombre_y_el_apagado_su_lugar(montaje):
+    p, estado, *_ = montaje
+    assert [p._pestanas[n][1].cget("text") for n in (1, 2, 3)] == ["Monitor 1", "Monitor 2 · principal", "Monitor 3"]
+    estado.actualizar_monitores([Mon(1, "m-1", True), Mon(2, "m-3")])  # se apaga el 2 (que era la principal): Windows renumera
+    estado.actualizar_apagadas([PestanaApagada("m-2", "x")])
+    p.refrescar()
+    columnas = {w.grid_info()["column"]: w for w in p.marco_pestanas.winfo_children()}
+    titulos = [next(h for h in columnas[c].winfo_children() if isinstance(h, tk.Label)).cget("text") for c in sorted(columnas)]
+    assert titulos == ["Monitor 1 · principal", "Monitor 2", "Monitor 3"]  # el apagado sigue en el medio, con su nombre de siempre
+
+
+def test_clic_derecho_en_una_pestana_ofrece_renombrar_y_guarda_el_nombre(montaje, monkeypatch):
+    p, estado, ctl, _ = montaje
+    menus = []
+
+    class MenuFalso:
+        def __init__(self, *a, **kw): self.items = []
+        def add_command(self, label, command): self.items.append((label, command))
+        def tk_popup(self, x, y): menus.append(self)
+        def grab_release(self): pass
+
+    monkeypatch.setattr(panel.tk, "Menu", MenuFalso)
+    p._menu_monitor(SimpleNamespace(x_root=10, y_root=10), "m-1")
+    assert [l for l, _ in menus[0].items] == ["Renombrar…"]  # sin nombre propio, no hay «Quitar nombre»
+    p.preguntar_texto = lambda titulo, mensaje, inicial: "Principal izquierda"
+    menus[0].items[0][1]()
+    assert estado.nombre_visible("m-1") == "Principal izquierda" and ctl.persistencias >= 1
+    assert p._pestanas[1][1].cget("text") == "Principal izquierda"  # la pestaña ya lo muestra
+    p._menu_monitor(SimpleNamespace(x_root=10, y_root=10), "m-1")
+    assert [l for l, _ in menus[1].items] == ["Renombrar…", "Quitar nombre"]
+    menus[1].items[1][1]()
+    assert estado.nombre_visible("m-1") == "Monitor 1" and not estado.tiene_nombre_propio("m-1")
+
+
+def test_cancelar_el_dialogo_de_renombrar_no_cambia_nada(montaje):
+    p, estado, ctl, _ = montaje
+    p.preguntar_texto = lambda titulo, mensaje, inicial: None
+    antes = ctl.persistencias
+    p._renombrar_monitor("m-1")
+    assert estado.nombre_visible("m-1") == "Monitor 1" and ctl.persistencias == antes
+
+
+def test_un_nombre_repetido_se_rechaza_con_un_aviso(montaje):
+    p, estado, *_ = montaje
+    estado.renombrar_monitor("m-2", "Derecha")
+    p._poner_nombre_monitor("m-1", "derecha")
+    assert "ya hay otro monitor" in p.lbl_aviso.cget("text").lower() and not estado.tiene_nombre_propio("m-1")
+
+
+def test_el_nombre_propio_tambien_se_ve_en_la_fila_del_monitor_que_se_edita(montaje):
+    p, estado, *_ = montaje
+    estado.renombrar_monitor("m-1", "Izquierda")
+    estado.mirar(1)
+    p.refrescar()
+    assert p.lbl_monitor.cget("text") == "Izquierda"

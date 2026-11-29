@@ -657,7 +657,7 @@ class Panel:
         self._reconstruir_pestanas()
         clave = next((m.clave for m in e.monitores if m.numero == e.mirado), "")
         fijo = e.asignacion(clave) if clave else None
-        self.lbl_monitor.configure(text=f"Monitor {e.mirado}")
+        self.lbl_monitor.configure(text=recortar(self._fuente(12), e.nombre_visible(clave), px(150)) if clave else f"Monitor {e.mirado}")
         self.var_asignacion.set("fijo" if fijo is not None else "activo")
         self.var_fijo.set(fijo or e.activo)
         self._pintar_asignacion(nombres)
@@ -820,24 +820,28 @@ class Panel:
             self.marco_pestanas.pack_forget()
             return
         datos, apagadas = e.pestanas(), e.apagadas
-        estructura = tuple((p.numero, p.principal, p.clave) for p in datos) + tuple(("apagada", a.clave, a.nombre) for a in apagadas)
+        # Todas en su lugar fijo (el número de cada monitor no cambia aunque se apague otro): encendidas y apagadas juntas.
+        entradas = sorted([(e.numero_visible(p.clave), "act", p) for p in datos] + [(e.numero_visible(a.clave), "off", a) for a in apagadas], key=lambda t: t[0])
+        estructura = tuple((tipo, x.numero if tipo == "act" else x.clave, x.clave) for _, tipo, x in entradas)
         if estructura != self._estructura_pestanas:
-            self._crear_pestanas(datos, apagadas)
+            self._crear_pestanas(entradas)
             self._estructura_pestanas = estructura
         if not self.marco_pestanas.winfo_manager():
             self.marco_pestanas.pack(fill="x", pady=(0, px(14)), before=self.bloque_monitor)
         total = len(datos) + len(apagadas)
         ancho_tarjeta = (px(self.ANCHO) - 2 - 2 * px(16) - (total - 1) * px(8)) // total
         interior = ancho_tarjeta - 2 * px(8) - px(14) - px(26)  # la etiqueta de Tk mide unos 9 px más que el texto; la casilla (abajo a la derecha, bajo el subtítulo), 26
+        lim_titulo = ancho_tarjeta - 2 * px(8)  # el título ocupa todo el ancho de la pestaña (la casilla va debajo, a la derecha)
         ultima = len(datos) <= 1  # la última pantalla activa no se puede apagar: su casilla se oscurece
         for p in datos:
             marco, lbl_titulo, lbl_sub = self._pestanas[p.numero]
+            titulo = e.nombre_visible(p.clave) + (" · principal" if p.principal else "")
             elegida = p.numero == e.mirado
             fondo = PESTANA_ACTIVA if elegida else PESTANA
             marco.reconfigurar(fondo, ACENTO if elegida else BORDE_BOTON, ACENTO if elegida else None)
             sufijo = f" ({p.programa})" if p.programa else f" ({'fijo' if p.fijo else 'activo'})"
             sub = self._subtitulo_pestana(p.perfil, sufijo, interior)
-            lbl_titulo.configure(bg=fondo)
+            lbl_titulo.configure(text=self._recortar_titulo(lbl_titulo, titulo, lim_titulo), bg=fondo)
             lbl_sub.configure(text=sub, bg=fondo, fg=ACENTO if (p.fijo or p.programa) else TEXTO_SUAVE)
             var, casilla = self._casillas[p.numero]
             var.set(True)
@@ -845,21 +849,21 @@ class Panel:
         for a in apagadas:
             marco, lbl_titulo, lbl_sub = self._pestanas[a.clave]
             marco.reconfigurar(PESTANA, BORDE_BOTON, None)
-            lbl_titulo.configure(text=recortar(self._fuente(13, True), a.nombre, interior + px(26)), bg=PESTANA)  # la casilla está abajo: el nombre usa todo el ancho
+            lbl_titulo.configure(text=self._recortar_titulo(lbl_titulo, e.nombre_visible(a.clave), lim_titulo), bg=PESTANA)  # la casilla está abajo: el nombre usa todo el ancho
             lbl_sub.configure(text="apagado", bg=PESTANA)
             var, casilla = self._casillas[a.clave]
             var.set(False)
             casilla.configure(bg=PESTANA, state="normal")
 
-    def _crear_pestanas(self, datos, apagadas=()) -> None:
+    def _crear_pestanas(self, entradas) -> None:
         for w in self.marco_pestanas.winfo_children():
             w.destroy()
         self._pestanas, self._casillas = {}, {}
-        for i, p in enumerate(datos):
-            titulo = f"Monitor {p.numero}" + (" · principal" if p.principal else "")
-            self._crear_pestana(i, p.numero, p.clave, titulo, lambda n=p.numero: self._mirar(n), True)
-        for j, a in enumerate(apagadas, start=len(datos)):
-            self._crear_pestana(j, a.clave, a.clave, a.nombre, None, False)
+        for i, (_, tipo, x) in enumerate(entradas):
+            if tipo == "act":
+                self._crear_pestana(i, x.numero, x.clave, "", lambda n=x.numero: self._mirar(n), True)
+            else:
+                self._crear_pestana(i, x.clave, x.clave, "", None, False)
 
     def _crear_pestana(self, columna: int, llave, clave: str, titulo: str, al_elegir, encendida: bool) -> None:
         """Una pestaña de monitor: dos líneas de texto a la izquierda y, a la derecha, la casilla que lo enciende o apaga.
@@ -869,18 +873,55 @@ class Panel:
         marco.grid(row=0, column=columna, sticky="ew", padx=(0 if columna == 0 else px(8), 0))
         if al_elegir:
             marco.bind("<Button-1>", lambda ev: al_elegir())
+        marco.bind("<Button-3>", lambda ev, c=clave: self._menu_monitor(ev, c))  # clic derecho: renombrar
         etiquetas = []
         for texto, col, fuente_ in ((titulo, TEXTO if encendida else TEXTO_SUAVE, fuente(13, True)), ("", TEXTO_SUAVE, fuente(11))):
             lbl = tk.Label(marco, text=texto, bg=PESTANA, fg=col, font=fuente_, anchor="w", padx=0, pady=0)
             lbl.pack(fill="x")
             if al_elegir:
                 lbl.bind("<Button-1>", lambda ev: al_elegir())
+            lbl.bind("<Button-3>", lambda ev, c=clave: self._menu_monitor(ev, c))
             etiquetas.append(lbl)
         var = tk.BooleanVar(master=self.raiz, value=encendida)
         casilla = Casilla(marco, "", var, lambda c=clave, v=var: self._cambiar_pantalla(c, v))
         casilla.place(relx=1.0, rely=1.0, anchor="se")  # abajo a la derecha: no tapa el nombre del monitor
         self._pestanas[llave] = (marco, *etiquetas)
         self._casillas[llave] = (var, casilla)
+
+    @staticmethod
+    def _recortar_titulo(lbl: tk.Label, texto: str, disponible: int) -> str:
+        """El título de una pestaña, recortado con «…» según **la fuente de su propia etiqueta**."""
+        class _Medida:  # mide con la fuente tal como la usa Tk en esa etiqueta
+            @staticmethod
+            def measure(t: str) -> int:
+                return int(lbl.tk.call("font", "measure", lbl.cget("font"), t))
+
+        return recortar(_Medida, texto, disponible)
+
+    def _menu_monitor(self, e, clave: str) -> None:
+        """Clic derecho en una pestaña de monitor: «Renombrar…» (y «Quitar nombre» si ya tiene uno), con el estilo del resto de menús."""
+        menu = tk.Menu(self.raiz, tearoff=0, bg=BOTON, fg=TEXTO, activebackground=ACENTO, activeforeground=FONDO_VENTANA, bd=0, font=fuente(13))
+        menu.add_command(label="Renombrar…", command=lambda: self._renombrar_monitor(clave))
+        if self.estado.tiene_nombre_propio(clave):
+            menu.add_command(label="Quitar nombre", command=lambda: self._poner_nombre_monitor(clave, ""))
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+
+    def _renombrar_monitor(self, clave: str) -> None:
+        nuevo = self.preguntar_texto("Renombrar monitor", "Nombre para reconocer este monitor (vacío: el de siempre):", self.estado.nombre_visible(clave))
+        if nuevo is not None:
+            self._poner_nombre_monitor(clave, nuevo)
+
+    def _poner_nombre_monitor(self, clave: str, nombre: str) -> None:
+        try:
+            self.estado.renombrar_monitor(clave, nombre)
+        except ErrorPerfil as err:
+            self._error(err)
+            return
+        self.ctl.persistir()  # los nombres se guardan siempre
+        self.refrescar()
 
     def _cambiar_pantalla(self, clave: str, var: tk.BooleanVar) -> None:
         """La casilla de una pestaña: apaga o enciende ese monitor al instante. Si Windows no lo permite, vuelve a su sitio."""

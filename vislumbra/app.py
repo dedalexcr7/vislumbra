@@ -196,7 +196,7 @@ class App:
             self.panel.mensaje(texto, AVISO, 20)
         for m in self.sesion.originales_modificados():
             self.panel.mensaje(
-                f"El monitor {m.numero} ya tenía una rampa modificada (otra herramienta o un perfil de color); "
+                f"{self.estado.nombre_visible(m.clave)} ya tenía una rampa modificada (otra herramienta o un perfil de color); "
                 "al salir se restaurará esa.", AVISO, 20,
             )
         self._arranque_activo = self._arranque.esta_activado()
@@ -422,7 +422,7 @@ class App:
                     self.sesion.restaurar(solo=[m.numero])  # su rampa original, antes de apagarlo
                 except display.ErrorPantalla as e:
                     self._registrar(f"No se pudo restaurar la rampa del monitor {m.numero} antes de apagarlo: {e}")
-                self._pantallas.apagar(m.dispositivo, clave, m.nombre or f"Monitor {m.numero}")
+                self._pantallas.apagar(m.dispositivo, clave, self.estado.nombre_visible(clave))
         except pantallas.ErrorPantallas as err:
             return str(err)
         finally:
@@ -435,7 +435,7 @@ class App:
         self._recrear_sesion(avisar=False)
 
     def _sincronizar_apagadas(self) -> None:
-        self.estado.actualizar_apagadas([PestanaApagada(p.clave, p.nombre) for p in self._pantallas.apagadas()])
+        self.estado.actualizar_apagadas([PestanaApagada(p.clave, p.nombre) for p in self._pantallas.apagadas()])  # el nombre que se ve lo pone el estado
 
     def _reconectar_pendientes(self, motivo: str = "") -> bool:
         """Vuelve a encender lo que Vislumbra apagó y no llegó a reconectar (la app murió, o emergencia o ``--reset``)."""

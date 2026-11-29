@@ -448,3 +448,26 @@ def test_un_archivo_con_ajustes_viejos_deja_el_apagado_multiple_desmarcado(tmp_p
     ruta.write_text(json.dumps(datos), encoding="utf-8")
     leida, avisos = perfiles.cargar(ruta)
     assert leida.apagado_multiple is False and leida.actualizaciones_al_abrir is True and avisos == []
+
+
+def test_los_nombres_y_lugares_de_los_monitores_se_guardan_de_ida_y_vuelta(tmp_path, conf):
+    ruta = tmp_path / "config.json"
+    conf.monitores_visibles = {"clave-a": {"numero": 2, "nombre": "Principal"}, "clave-b": {"numero": 1, "nombre": ""}}
+    perfiles.guardar_en(conf, ruta)
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.monitores_visibles == conf.monitores_visibles and avisos == []
+
+
+def test_un_archivo_sin_nombres_de_monitores_sigue_valiendo_y_lo_ilegible_se_ignora(tmp_path, conf):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(conf, ruta)
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    del datos["monitores_visibles"]
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.monitores_visibles == {} and avisos == []
+    datos["monitores_visibles"] = {"ok": {"numero": 3, "nombre": "TV"}, "mal": {"numero": "uno"}, "peor": 7, "largo": {"numero": 4, "nombre": "x" * 80}}
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+    leida, avisos = perfiles.cargar(ruta)
+    assert set(leida.monitores_visibles) == {"ok", "largo"} and len(leida.monitores_visibles["largo"]["nombre"]) == perfiles.MAX_NOMBRE_MONITOR
+    assert len(avisos) == 2

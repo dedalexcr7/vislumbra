@@ -240,9 +240,8 @@ class DialogoProgramas(Dialogo):
         self._refrescar_lista()
 
     # -- datos ---------------------------------------------------------------------------------------------
-    @staticmethod
-    def _etiqueta_monitor(m) -> str:
-        return f"Monitor {m.numero}" + (" · principal" if m.principal else "")
+    def _etiqueta_monitor(self, m) -> str:
+        return self.estado.nombre_visible(m.clave) + (" · principal" if m.principal else "")
 
     def _abiertos(self) -> list[str]:
         try:

@@ -835,3 +835,52 @@ def test_el_ajuste_del_apagado_multiple_se_guarda_y_exige_un_booleano():
     assert est.conf_persistible().apagado_multiple is True
     with pytest.raises(TypeError):
         est.poner_apagado_multiple("sí")
+
+
+# --- Nombres y lugares fijos de los monitores -----------------------------------------------------------------------------------------
+def test_cada_monitor_tiene_un_numero_fijo_que_no_cambia_al_apagar_otro():
+    est = Estado(configuracion(), [Mon(1, "m-1"), Mon(2, "m-2", True), Mon(3, "m-3")])
+    assert [est.numero_visible(c) for c in ("m-1", "m-2", "m-3")] == [1, 2, 3]
+    est.actualizar_monitores([Mon(1, "m-1"), Mon(2, "m-3")])  # el «2» se apaga: Windows pasa el 3 a ser el 2
+    est.actualizar_apagadas([PestanaApagada("m-2", "x")])
+    assert est.nombre_visible("m-3") == "Monitor 3" and est.nombre_visible("m-2") == "Monitor 2" and est.numero_visible("m-1") == 1
+
+
+def test_un_monitor_nuevo_recibe_el_primer_numero_libre():
+    est = Estado(configuracion(), [Mon(1, "m-1"), Mon(2, "m-2")])
+    est.actualizar_monitores([Mon(1, "m-1"), Mon(2, "m-2"), Mon(3, "m-9")])
+    assert est.numero_visible("m-9") == 3
+
+
+def test_renombrar_un_monitor_lo_guarda_y_con_texto_vacio_vuelve_al_de_siempre():
+    est = Estado(configuracion(), [Mon(1, "m-1"), Mon(2, "m-2", True)])
+    assert est.renombrar_monitor("m-2", "  Principal   derecha ") == "Principal derecha"  # espacios normalizados
+    assert est.conf_persistible().monitores_visibles["m-2"] == {"numero": 2, "nombre": "Principal derecha"}
+    assert est.renombrar_monitor("m-2", "") == "Monitor 2" and not est.tiene_nombre_propio("m-2")
+
+
+def test_un_nombre_de_monitor_no_puede_repetirse_ni_ser_demasiado_largo():
+    est = Estado(configuracion(), [Mon(1, "m-1"), Mon(2, "m-2", True)])
+    est.renombrar_monitor("m-1", "Izquierda")
+    with pytest.raises(ErrorPerfil, match="ya hay otro"):
+        est.renombrar_monitor("m-2", "izquierda")
+    with pytest.raises(ErrorPerfil, match="no puede pasar"):
+        est.renombrar_monitor("m-2", "x" * 25)
+    est.renombrar_monitor("m-1", "Izquierda")  # el mismo nombre en el mismo monitor no es un duplicado
+    assert est.nombre_visible("m-1") == "Izquierda"
+
+
+def test_los_nombres_y_lugares_se_leen_de_la_configuracion_guardada():
+    conf = configuracion()
+    conf.monitores_visibles = {"m-1": {"numero": 5, "nombre": "TV"}, "m-2": {"numero": 5, "nombre": ""}}  # número repetido
+    est = Estado(conf, [Mon(1, "m-1"), Mon(2, "m-2", True)])
+    assert est.nombre_visible("m-1") == "TV" and est.numero_visible("m-1") == 5
+    assert est.numero_visible("m-2") != 5  # el repetido se reasigna
+
+
+def test_el_resumen_y_los_programas_usan_los_nombres_propios():
+    est = Estado(configuracion(), [Mon(1, "m-1"), Mon(2, "m-2", True), Mon(3, "m-3")])
+    est.fijar_monitor(3, "Código")
+    assert est.resumen() == "«Normal» en los monitores 1 y 2 · «Código» en el 3"  # sin nombres propios, como siempre
+    est.renombrar_monitor("m-3", "TV")
+    assert est.resumen() == "«Normal» en los monitores 1 y 2 · «Código» en TV"

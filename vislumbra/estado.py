@@ -23,7 +23,7 @@ from typing import Protocol
 from . import color, escala
 from .atajos import Atajos, Combinacion, ErrorAtajo
 from .color import Ajuste, ErrorColor, Rampa
-from .perfiles import NORMAL, Configuracion, ErrorPerfil, Perfil, PerfilNoEncontrado, _clave
+from .perfiles import MAX_NOMBRE_MONITOR, NORMAL, Configuracion, ErrorPerfil, Perfil, PerfilNoEncontrado, _clave
 from .programas import (
     ALCANCE_ACTIVO, ALCANCE_VENTANA, Asociacion, ErrorPrograma, clave_de_alcance, normalizar_alcance, normalizar_exe,
 )
@@ -85,6 +85,8 @@ class Estado:
         self.conf = conf  # lo guardado en disco (perfiles); no cambia hasta guardar
         self.monitores = list(monitores)
         self.apagadas: list[PestanaApagada] = []  # monitores apagados por Vislumbra (fase 9)
+        self._visibles: dict[str, dict] = {k: dict(v) for k, v in conf.monitores_visibles.items()}  # clave -> {numero, nombre}
+        self._numerar_visibles()
         self.activo: str = conf.perfil_activo
         self._fijos: dict[str, str | None] = dict(conf.monitores)
         self.programas: list[Asociacion] = list(conf.programas)  # programa -> perfil que se activa solo
@@ -120,6 +122,54 @@ class Estado:
 
     def actualizar_apagadas(self, apagadas: list[PestanaApagada]) -> None:
         self.apagadas = list(apagadas)
+        self._numerar_visibles()
+
+    # -- nombre y lugar de cada monitor: no cambian al apagar o encender otros --------------------------------------------------
+    def _numerar_visibles(self) -> None:
+        """Cada monitor conocido tiene un número fijo (su lugar) y, si el usuario quiere, un nombre. El número se asigna **una vez**
+        (por orden de aparición) y se guarda: así «Monitor 2» sigue siendo el 2 aunque se apague otro y cambie la numeración de Windows."""
+        usados: set[int] = set()
+        for clave in sorted(self._visibles, key=lambda c: self._visibles[c]["numero"]):  # números repetidos: el segundo se reasigna
+            if self._visibles[clave]["numero"] in usados:
+                self._visibles[clave]["numero"] = 0
+            else:
+                usados.add(self._visibles[clave]["numero"])
+        conocidos = [m.clave for m in self.monitores] + [a.clave for a in self.apagadas]
+        pendientes = [c for c in self._visibles if self._visibles[c]["numero"] == 0] + [c for c in conocidos if c not in self._visibles]
+        for clave in dict.fromkeys(pendientes):
+            n = next(i for i in range(1, 1000) if i not in usados)
+            usados.add(n)
+            self._visibles.setdefault(clave, {"nombre": ""})["numero"] = n
+            self._visibles[clave].setdefault("nombre", "")
+
+    def numero_visible(self, clave: str) -> int:
+        self._numerar_visibles()
+        return self._visibles[clave]["numero"]
+
+    def nombre_visible(self, clave: str) -> str:
+        """El nombre que puso el usuario o, si no, «Monitor N» con su número fijo."""
+        self._numerar_visibles()
+        v = self._visibles[clave]
+        return v["nombre"] or f"Monitor {v['numero']}"
+
+    def tiene_nombre_propio(self, clave: str) -> bool:
+        return bool(self._visibles.get(clave, {}).get("nombre"))
+
+    def renombrar_monitor(self, clave: str, nombre: str) -> str:
+        """Pone (o, con un texto vacío, quita) el nombre de un monitor. Devuelve el nombre que queda. Se guarda con ``persistir``."""
+        if not isinstance(nombre, str):
+            raise TypeError("el nombre debe ser un texto.")
+        self._numerar_visibles()
+        if clave not in self._visibles:
+            raise ErrorPerfil("ese monitor no existe.")
+        nombre = " ".join(nombre.split())
+        if len(nombre) > MAX_NOMBRE_MONITOR:
+            raise ErrorPerfil(f"el nombre del monitor no puede pasar de {MAX_NOMBRE_MONITOR} caracteres.")
+        self._visibles[clave]["nombre"] = ""  # para comparar con los demás sin contarse a sí mismo
+        if nombre and any(self.nombre_visible(otra).casefold() == nombre.casefold() for otra in self._visibles if otra != clave):
+            raise ErrorPerfil(f"ya hay otro monitor llamado «{nombre}».")
+        self._visibles[clave]["nombre"] = nombre
+        return self.nombre_visible(clave)
 
     @property
     def hay_pestanas(self) -> bool:
@@ -129,6 +179,7 @@ class Estado:
     def actualizar_monitores(self, monitores: list[MonitorLike]) -> None:
         """Cambió la lista de monitores: lo asignado se conserva por clave; los nuevos siguen al activo."""
         self.monitores = list(monitores)
+        self._numerar_visibles()
         if not any(m.numero == self.mirado for m in self.monitores):
             self.mirado = self._monitor_inicial()
 
@@ -173,14 +224,18 @@ class Estado:
         """Perfil de cada monitor, agrupado: [("Oscuro", (1, 2)), ("Código", (3,))]."""
         grupos: dict[str, list[int]] = {}
         for m in self.monitores:
-            grupos.setdefault(self.perfil_de_monitor(m.numero).nombre, []).append(m.numero)
-        return [(nombre, tuple(nums)) for nombre, nums in grupos.items()]
+            grupos.setdefault(self.perfil_de_monitor(m.numero).nombre, []).append(self.numero_visible(m.clave))
+        return [(nombre, tuple(sorted(nums))) for nombre, nums in grupos.items()]
 
     def resumen(self) -> str:
         """«Oscuro» en los monitores 1 y 2 · «Código» en el 3"""
         partes = []
+        claves = {self.numero_visible(m.clave): m.clave for m in self.monitores}
         for i, (nombre, nums) in enumerate(self.grupos()):
-            if len(nums) == 1:
+            if any(self.tiene_nombre_propio(claves[n]) for n in nums):  # con nombres propios: se dicen tal cual
+                nombres = [self.nombre_visible(claves[n]) for n in nums]
+                donde = nombres[0] if len(nombres) == 1 else ", ".join(nombres[:-1]) + f" y {nombres[-1]}"
+            elif len(nums) == 1:
                 donde = f"el monitor {nums[0]}" if i == 0 else f"el {nums[0]}"
             else:
                 lista = ", ".join(map(str, nums[:-1])) + f" y {nums[-1]}"
@@ -412,8 +467,8 @@ class Estado:
 
     def descripcion_programas(self) -> str:
         """«juego.exe → «Oscuro» en el monitor 2 · otro.exe → «Código»» (vacío si ningún programa manda)."""
-        numeros = {m.clave: m.numero for m in self.monitores}
-        partes = [f"{exe} → «{perfil}» en el monitor {numeros[k]}" for k, (exe, perfil) in self._sobre.items() if k in numeros]
+        donde = {m.clave: (self.nombre_visible(m.clave) if self.tiene_nombre_propio(m.clave) else f"el monitor {self.numero_visible(m.clave)}") for m in self.monitores}
+        partes = [f"{exe} → «{perfil}» en {donde[k]}" for k, (exe, perfil) in self._sobre.items() if k in donde]
         if self.programa_global:
             partes.append(f"{self.programa_global} → «{self.activo}»")
         return " · ".join(partes)
@@ -723,6 +778,7 @@ class Estado:
         Lo que apunte a un perfil sin guardar se escribe como Normal / «sigue al activo».
         """
         guardado = lambda n: n is not None and self.conf.existe(n)  # noqa: E731
+        self._numerar_visibles()
         activo = self.activo
         if self._auto is not None and _clave(activo) == _clave(self._auto.aplicado):
             activo = self._auto.antes  # el perfil que puso un programa no es el del usuario: no se guarda
@@ -734,4 +790,5 @@ class Estado:
             atajos=self._atajos_guardables(guardado),
             actualizaciones_al_abrir=self.actualizaciones_al_abrir,
             apagado_multiple=self.apagado_multiple,
+            monitores_visibles={k: dict(v) for k, v in self._visibles.items()},
         )
