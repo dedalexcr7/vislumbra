@@ -931,3 +931,34 @@ def test_los_dialogos_ya_no_son_siempre_encima_sino_hijos_del_panel(raiz):
     assert not d.attributes("-topmost")
     assert str(d.wm_transient()) == str(raiz)  # se quedan sobre el panel, no sobre todas las aplicaciones
     d.destroy()
+
+
+# --- Ajustes → General: acceso directo en el menú Inicio ---------------------------------------------------------------------
+def test_ajustes_general_tiene_la_casilla_del_menu_inicio_con_su_explicacion(ventana):
+    llamadas = []
+    d = dialogos.DialogoAjustes(
+        ventana, _estado_de_prueba(), lambda: None, version="1.2.4", comprobar=lambda: None,
+        inicio_activo=lambda: False, poner_inicio=lambda activar: llamadas.append(activar),
+    )
+    try:
+        assert d.chk_inicio.master is d.secciones["general"] and d.var_inicio.get() is False
+        d.chk_inicio.invocar() if hasattr(d.chk_inicio, "invocar") else d.chk_inicio._pulsar(None)
+        assert llamadas == [True] and d.var_inicio.get() is True and d.lbl_inicio.cget("text") == ""
+        d.chk_inicio.invocar() if hasattr(d.chk_inicio, "invocar") else d.chk_inicio._pulsar(None)
+        assert llamadas == [True, False] and d.var_inicio.get() is False
+    finally:
+        d.destroy()
+
+
+def test_ajustes_menu_inicio_parte_marcada_si_ya_existe_y_si_falla_vuelve_atras(ventana):
+    d = dialogos.DialogoAjustes(
+        ventana, _estado_de_prueba(), lambda: None, version="1.2.4", comprobar=lambda: None,
+        inicio_activo=lambda: True, poner_inicio=lambda activar: "Windows no permitió crear el acceso directo",
+    )
+    try:
+        assert d.var_inicio.get() is True
+        d.chk_inicio.invocar() if hasattr(d.chk_inicio, "invocar") else d.chk_inicio._pulsar(None)
+        assert d.var_inicio.get() is True  # la casilla vuelve a su sitio
+        assert "no permitió" in d.lbl_inicio.cget("text")
+    finally:
+        d.destroy()

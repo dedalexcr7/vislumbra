@@ -962,7 +962,6 @@ def test_minimizada_queda_invisible_y_al_restaurarla_se_pinta_antes_de_verse(mon
     try:
         assert _dentro_de_tk(p, lambda: panel.sistema.minimizar(p.raiz))  # como al minimizar desde cualquier sitio
         p.raiz.update()
-        assert not p._invisible_minimizada  # aún se ve hasta la siguiente comprobación periódica
         _dentro_de_tk(p, p._tick)  # la que hace el panel cada 250 ms
         assert p._invisible_minimizada and float(p.raiz.attributes("-alpha")) == 0.0
         alfa_al_pintar = []

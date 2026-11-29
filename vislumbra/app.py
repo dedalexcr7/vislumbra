@@ -27,7 +27,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import (
-    __version__, actualizaciones, arranque, atajos, bitacora, display, energia, instalacion as instalacion_mod, paquete, perfiles, procesos,
+    __version__, actualizaciones, arranque, atajos, bitacora, display, energia, instalacion as instalacion_mod, menu_inicio as menu_inicio_mod, paquete, perfiles, procesos,
     programas, sistema, teclado, tray,
 )
 from .aplicador import Aplicador, Aviso
@@ -64,6 +64,7 @@ class App:
         intervalo_vigilancia: float | None = None,
         oculto: bool = False,
         arranque=arranque,
+        menu_inicio=menu_inicio_mod,
         leer_procesos: Callable[[], frozenset[str]] = procesos.nombres_en_ejecucion,
         leer_ventanas: Callable[[frozenset[str]], dict[str, str]] = procesos.monitores_de_ventanas,
         intervalo_procesos: float = 1.0,
@@ -88,6 +89,7 @@ class App:
         self._intervalo_vigilancia = intervalo_vigilancia
         self._oculto = oculto  # al iniciar sesión: solo el icono, sin abrir el panel
         self._arranque = arranque
+        self._menu_inicio = menu_inicio
         self._arranque_activo = False
         self._leer_procesos, self._intervalo_procesos = leer_procesos, intervalo_procesos
         self._leer_ventanas = leer_ventanas
@@ -378,6 +380,21 @@ class App:
             self.panel.mensaje(str(err), PELIGRO, 15)
         self._arranque_activo = self._arranque.esta_activado()
         self._actualizar_info()
+
+    def menu_inicio_activo(self) -> bool:
+        return self._menu_inicio.esta_activado()
+
+    def poner_menu_inicio(self, activar: bool) -> str | None:
+        """Casilla de Ajustes → General: crea o borra el acceso directo del menú Inicio (sin registro). ``None`` si salió bien;
+        si no, el motivo, para mostrarlo junto a la casilla."""
+        try:
+            if activar:
+                self._menu_inicio.activar()
+            else:
+                self._menu_inicio.desactivar()
+        except self._arranque.ErrorArranque as err:
+            return str(err)
+        return None
 
     def _desactivar_por_reset(self) -> None:
         """``--reset`` desde la terminal: la app suelta la pantalla y se queda desactivada."""

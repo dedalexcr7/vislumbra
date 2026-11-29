@@ -160,6 +160,7 @@ class Entorno:
         self.ventana = ventana
         self.apps: list[App] = []
         self.arranque = ArranqueFalso()
+        self.menu_inicio = ArranqueFalso()  # el acceso del menú Inicio tiene la misma interfaz: tampoco toca la carpeta real
         self.gestores: list[GestorFalso] = []
         self.procesos: frozenset[str] = frozenset()
         self.ventanas: dict[str, str] = {}
@@ -256,7 +257,7 @@ class Entorno:
             raiz=ventana or self.ventana, ruta_config=self.ruta_config, ruta_peticion_=self.ruta_peticion,
             listar=self.listar, leer=self.leer, crear_sesion=self.crear_sesion,
             prefijo_sistema=self.prefijo, con_bandeja=False, intervalo_vigilancia=0.05,
-            oculto=oculto, arranque=self.arranque, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
+            oculto=oculto, arranque=self.arranque, menu_inicio=self.menu_inicio, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
             crear_energia=self.crear_energia, reintento_ms=20, espera_comprobacion_ms=20,
             comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
@@ -1633,3 +1634,20 @@ def test_el_clic_de_la_bandeja_y_el_atajo_del_panel_alternan_con_la_logica_de_pr
     a._atender_bandeja(tray.MOSTRAR_OCULTAR, None)
     a._atender_atajo(("accion", "panel"))
     assert llamadas == [1, 1]
+
+
+# --- Acceso directo en el menú Inicio (Ajustes → General) -----------------------------------------------------------------------
+def test_el_menu_inicio_se_crea_y_se_borra_desde_la_app(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    assert a.menu_inicio_activo() is False
+    assert a.poner_menu_inicio(True) is None and entorno.menu_inicio.activado and a.menu_inicio_activo() is True
+    assert a.poner_menu_inicio(False) is None and not entorno.menu_inicio.activado and a.menu_inicio_activo() is False
+
+
+def test_si_falla_el_menu_inicio_se_devuelve_el_motivo_y_nada_cambia(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.menu_inicio.falla = True
+    assert "no se pudo crear" in a.poner_menu_inicio(True)
+    assert not entorno.menu_inicio.activado

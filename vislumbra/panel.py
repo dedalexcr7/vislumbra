@@ -608,6 +608,8 @@ class Panel:
             preparar=getattr(c, "preparar_actualizacion", lambda r, progreso, cancelado: None),
             instalar=getattr(c, "instalar_actualizacion", lambda carpeta: False),
             carpeta_instalacion=getattr(c, "carpeta_instalacion", ""),
+            inicio_activo=getattr(c, "menu_inicio_activo", lambda: False),
+            poner_inicio=getattr(c, "poner_menu_inicio", lambda activar: "no está disponible en esta versión"),
         )
 
     # -- diálogos --------------------------------------------------------------------------------------------------------------

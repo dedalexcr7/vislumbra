@@ -584,8 +584,11 @@ class DialogoAjustes(Dialogo):
         puede_actualizar: Callable[[object], str | None] = lambda r: "no está disponible en esta versión",
         preparar: Callable[[object, Callable[[int, int], None], Callable[[], bool]], object] = lambda r, progreso, cancelado: None,
         instalar: Callable[[object], bool] = lambda carpeta: False, carpeta_instalacion: str = "",
+        inicio_activo: Callable[[], bool] = lambda: False,
+        poner_inicio: Callable[[bool], str | None] = lambda activar: "no está disponible en esta versión",
     ):
         super().__init__(raiz, "Ajustes", "", [("Cerrar", None, "activo")])
+        self._inicio_activo, self._poner_inicio = inicio_activo, poner_inicio
         self._cuerpo.winfo_children()[0].destroy()  # el mensaje de la base: aquí la versión va en la barra lateral
         self.estado, self._al_cambiar, self._version = estado, al_cambiar, version
         self._comprobar, self._al_resultado = comprobar, al_resultado
@@ -663,6 +666,16 @@ class DialogoAjustes(Dialogo):
         self._descripcion(m, "Combinaciones para cambiar de perfil, comparar con la pantalla original o soltarla en una emergencia.", ancho)
         self.btn_atajos = Boton(m, "Atajos de teclado…", lambda: self._sub_dialogo(self._abrir_atajos), minimo=76)
         self.btn_atajos.pack(anchor="w")
+        self._subtitulo(m, "Menú Inicio")
+        self._descripcion(
+            m, "Crea un acceso directo en el menú Inicio: pulsa la tecla Windows, escribe «Vislumbra» y Enter. Para dejarla fija en el panel "
+               "de Inicio, clic derecho en su entrada y «Anclar a Inicio».", ancho,
+        )
+        self.var_inicio = tk.BooleanVar(master=self, value=bool(self._inicio_activo()))
+        self.chk_inicio = Casilla(m, "Mostrar Vislumbra en el menú Inicio", self.var_inicio, self._inicio_cambiado)
+        self.chk_inicio.pack(anchor="w")
+        self.lbl_inicio = tk.Label(m, text="", bg=FONDO_VENTANA, fg=PELIGRO, font=fuente(11), anchor="w", justify="left", wraplength=ancho)
+        self.lbl_inicio.pack(fill="x")
         return m
 
     def _seccion_avanzado(self) -> tk.Frame:
@@ -915,6 +928,14 @@ class DialogoAjustes(Dialogo):
         self.estado.poner_actualizaciones_al_abrir(bool(self.var_al_abrir.get()))
         self._al_cambiar()
 
+    def _inicio_cambiado(self) -> None:
+        """Casilla del menú Inicio: crea o borra el acceso directo. Si Windows no lo permite, se avisa y la casilla vuelve a su sitio."""
+        quiere = bool(self.var_inicio.get())
+        error = self._poner_inicio(quiere)
+        if error:
+            self.var_inicio.set(not quiere)
+        self.lbl_inicio.configure(text=error or "")
+
     def _sub_dialogo(self, abrir: Callable[[], None]) -> None:
         """Abre otro diálogo (Programas o Atajos) encima; al cerrarse suelta la captura, así que se recupera aquí."""
         abrir()
@@ -943,10 +964,12 @@ def ajustes(
     abrir_programas: Callable[[], None], seccion: str | None = "general",
     puede_actualizar: Callable[[object], str | None] = lambda r: "no está disponible en esta versión",
     preparar: Callable = lambda r, progreso, cancelado: None, instalar: Callable[[object], bool] = lambda carpeta: False,
-    carpeta_instalacion: str = "",
+    carpeta_instalacion: str = "", inicio_activo: Callable[[], bool] = lambda: False,
+    poner_inicio: Callable[[bool], str | None] = lambda activar: "no está disponible en esta versión",
 ) -> None:
     ejecutar(raiz, DialogoAjustes(
         raiz, estado, al_cambiar, version=version, comprobar=comprobar, ultimo=ultimo, al_resultado=al_resultado,
         abrir_atajos=abrir_atajos, abrir_programas=abrir_programas, seccion=seccion, puede_actualizar=puede_actualizar,
         preparar=preparar, instalar=instalar, carpeta_instalacion=carpeta_instalacion,
+        inicio_activo=inicio_activo, poner_inicio=poner_inicio,
     ))
