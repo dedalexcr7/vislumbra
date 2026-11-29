@@ -943,3 +943,58 @@ def test_ocultar_siempre_deja_la_ventana_con_su_opacidad_normal(barra):
     p.mostrar()
     p.ocultar()
     assert float(p.raiz.attributes("-alpha")) == 1.0
+
+
+# --- Restaurarla desde minimizado (botón de la barra de tareas, Alt+Tab…): reaparece ya pintada ----------------------------------
+def _dentro_de_tk(p, accion):
+    """Ejecuta ``accion`` dentro de un callback de Tk, como en la app real (botón, cola, atajos). Minimizar con Win32 fuera de uno
+    hace que Tk entre en Python con el GIL liberado y el intérprete se cierra de golpe: solo ocurre en pruebas."""
+    resultado = []
+    p.raiz.after(0, lambda: resultado.append(accion()))
+    p.raiz.update()
+    return resultado[0]
+
+
+def test_minimizada_queda_invisible_y_al_restaurarla_se_pinta_antes_de_verse(montaje):
+    p, *_ = montaje  # ventana de verdad: aquí se prueba el comportamiento real de Windows con Tk
+    p.mostrar()
+    p.raiz.update()
+    try:
+        assert _dentro_de_tk(p, lambda: panel.sistema.minimizar(p.raiz))  # como al minimizar desde cualquier sitio
+        p.raiz.update()
+        assert not p._invisible_minimizada  # aún se ve hasta la siguiente comprobación periódica
+        _dentro_de_tk(p, p._tick)  # la que hace el panel cada 250 ms
+        assert p._invisible_minimizada and float(p.raiz.attributes("-alpha")) == 0.0
+        alfa_al_pintar = []
+        original = p.raiz.update
+
+        def update_espiado():
+            alfa_al_pintar.append(float(p.raiz.attributes("-alpha")))
+            original()
+
+        p.raiz.update = update_espiado
+        try:
+            # lo que hace Windows al pulsar el botón de la barra de tareas
+            assert _dentro_de_tk(p, lambda: panel.sistema.restaurar(p.raiz))
+        finally:
+            del p.raiz.update
+        assert alfa_al_pintar and all(a == 0.0 for a in alfa_al_pintar)  # mientras Tk pinta, no se ve nada a medias
+        assert float(p.raiz.attributes("-alpha")) == 1.0 and not p._invisible_minimizada
+    finally:
+        p.ocultar()
+
+
+def test_ocultar_una_minimizada_no_la_deja_invisible_para_siempre(montaje):
+    p, *_ = montaje
+    p.mostrar()
+    p.raiz.update()
+    _dentro_de_tk(p, lambda: panel.sistema.minimizar(p.raiz))
+    _dentro_de_tk(p, p._tick)
+    assert p._invisible_minimizada
+    p.ocultar()
+    p.raiz.update()
+    assert float(p.raiz.attributes("-alpha")) == 1.0 and not p._invisible_minimizada
+    p.mostrar()
+    p.raiz.update()
+    assert float(p.raiz.attributes("-alpha")) == 1.0 and p.visible
+    p.ocultar()

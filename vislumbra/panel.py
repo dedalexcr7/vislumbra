@@ -359,6 +359,7 @@ class Panel:
         self.abrir_dialogo_ajustes = lambda *args, **kw: dialogos.ajustes(*args, **kw)  # las pruebas lo sustituyen
         self._mensaje: tuple[str, str, float] | None = None  # (texto, color, hasta)
         self._colocada = False
+        self._invisible_minimizada = False  # minimizada y a opacidad 0, para reaparecer ya pintada (ver ``_al_minimizar``)
         self._arrastre_ini: tuple[int, int, int, int] | None = None
         self._t_menu = -1e9  # cuándo se cerró la lista de perfiles por última vez
         self._pestanas: dict[int, tuple] = {}  # monitor -> (tarjeta, etiqueta del título, etiqueta del perfil)
@@ -388,6 +389,7 @@ class Panel:
         r.protocol("WM_DELETE_WINDOW", self.ctl.ocultar_panel)
         r.bind("<space>", self._tecla_espacio)
         r.bind("<Configure>", self._al_cambiar_tamano)
+        r.bind("<Map>", self._al_restaurar)
         self.marco = tk.Frame(r, bg=FONDO_VENTANA)
         self.marco.pack(fill="both", expand=True, padx=1, pady=1)
         tk.Frame(self.marco, width=px(self.ANCHO - 2), height=1, bg=FONDO_VENTANA).pack()  # fija el ancho
@@ -1028,6 +1030,7 @@ class Panel:
             if self._mensaje and self.reloj() >= self._mensaje[2]:
                 self._mensaje = None
                 self.lbl_aviso.configure(text="")
+            self._invisible_si_minimizada()
         finally:
             self.raiz.after(250, self._tick)
 
@@ -1074,11 +1077,32 @@ class Panel:
     def ocultar(self) -> None:
         """La ✕: a la bandeja. El botón de la barra de tareas desaparece."""
         self.raiz.withdraw()
+        self._invisible_minimizada = False
         self.raiz.attributes("-alpha", 1.0)  # por si se oculta mientras se estaba pintando: que no quede invisible para siempre
+
+    def _invisible_si_minimizada(self) -> None:
+        """Minimizada (por cualquier vía), se deja a opacidad 0: así, al restaurarla (botón de la barra de tareas, Alt+Tab, Win+D…),
+        Windows no enseña un marco con los recuadros vacíos mientras Tk la repinta; ``_al_restaurar`` la revela ya completa.
+        Se comprueba a intervalos y **no con el evento ``<Unmap>``**: Tk lo lanza dentro de la propia llamada de Windows y entonces
+        Python se cierra de golpe (error del GIL)."""
+        if not self._invisible_minimizada and self.visible and sistema.esta_minimizada(self.raiz):
+            self._invisible_minimizada = True
+            self.raiz.attributes("-alpha", 0.0)
+
+    def _al_restaurar(self, e) -> None:
+        if e.widget is not self.raiz or not self._invisible_minimizada:
+            return
+        self._invisible_minimizada = False
+        try:
+            self.raiz.update()  # pinta todo con la ventana aún invisible
+        except tk.TclError:
+            pass
+        self.raiz.attributes("-alpha", 1.0)
 
     def minimizar(self) -> None:
         """El botón de minimizar: se queda en la barra de tareas (no va a la bandeja); un clic en su botón la restaura."""
         sistema.minimizar(self.raiz)
+        self.raiz.after(150, self._invisible_si_minimizada)  # sin esperar al siguiente ciclo
 
     def alternar(self) -> None:
         """Clic en el icono de la bandeja o atajo «mostrar u ocultar el panel»: si está oculto, minimizado o **tapado por otra
