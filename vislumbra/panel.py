@@ -413,6 +413,7 @@ class Panel:
         caja = tk.Frame(cab, bg=FONDO_VENTANA)
         caja.pack(side="left", padx=(px(8), 0))
         caja.columnconfigure(0, minsize=px(110))
+        self._caja_nombre = caja
         self.var_activo = tk.StringVar()  # nombre completo; lo que se ve es ``_texto_activo`` (recortado si es largo)
         self._texto_activo = tk.StringVar()
         self.combo_activo = EtiquetaPerfil(caja, textvariable=self._texto_activo, bg=FONDO_VENTANA, fg=TEXTO, font=fuente(14, True), cursor="hand2")
@@ -425,6 +426,10 @@ class Panel:
         self._ancho_btn_on = self.btn_on._ancho_px
         self.btn_on.configure(text="Activo")
         self.btn_on.pack(side="right")
+        # Casilla del apagado múltiple (junto a «Activo»): solo se ve si se activó en Ajustes → Avanzado.
+        self.var_multiple = tk.BooleanVar(master=self.raiz, value=False)
+        self.chk_multiple = Casilla(cab, "Solo principal", self.var_multiple, self._clic_multiple, tam=12)
+        self._ancho_chk_multiple = int(self.chk_multiple.cget("width"))
 
         # Pestañas de monitor y fila del monitor
         self.marco_pestanas = tk.Frame(m, bg=FONDO_VENTANA)
@@ -614,6 +619,7 @@ class Panel:
             inicio_activo=getattr(c, "menu_inicio_activo", lambda: False),
             poner_inicio=getattr(c, "poner_menu_inicio", lambda activar: "no está disponible en esta versión"),
         )
+        self.refrescar()  # Ajustes → Avanzado puede haber mostrado u ocultado la casilla «Solo la principal»
 
     # -- diálogos --------------------------------------------------------------------------------------------------------------
     def _preguntar_texto(self, titulo: str, mensaje: str, inicial: str) -> str | None:
@@ -647,6 +653,7 @@ class Panel:
     def refrescar(self) -> None:
         """Vuelve a leer todo del estado (tras cambiar de perfil, de monitor, guardar, etc.)."""
         e = self.estado
+        self._mostrar_casilla_multiple()  # antes de medir el nombre del perfil: ocupa sitio en la cabecera
         nombres = e.nombres()
         self.combo_activo.configure(values=nombres)
         self.var_activo.set(e.activo)
@@ -682,6 +689,7 @@ class Panel:
         otros = (
             self._lbl_perfil_activo.winfo_reqwidth() + self._btn_prev._ancho_px + self._btn_next._ancho_px
             + px(10) + px(8) + px(8) + self._ancho_btn_on
+            + (self._ancho_chk_multiple + px(10) if self.chk_multiple.winfo_manager() else 0)
         )
         return px(self.ANCHO) - 2 - 2 * px(16) - otros - px(16)
 
@@ -966,6 +974,27 @@ class Panel:
         self.estado.mover_activo(delta)
         self.refrescar()
         self._aplicar(persistir=True)
+
+    def _mostrar_casilla_multiple(self) -> None:
+        """«Solo la principal» aparece junto a «Activo» únicamente con el atajo de apagado múltiple activado en Ajustes → Avanzado;
+        va marcada mientras haya pantallas apagadas."""
+        e = self.estado
+        if e.apagado_multiple and e.hay_pestanas:
+            if not self.chk_multiple.winfo_manager():
+                self.chk_multiple.pack(side="right", padx=(0, px(10)))
+                self._caja_nombre.columnconfigure(0, minsize=px(60))  # el nombre cede sitio: la ventana no se ensancha
+            self.var_multiple.set(bool(e.apagadas))
+        elif self.chk_multiple.winfo_manager():
+            self.chk_multiple.pack_forget()
+            self._caja_nombre.columnconfigure(0, minsize=px(110))
+
+    def _clic_multiple(self) -> None:
+        alternar = getattr(self.ctl, "alternar_apagado_multiple", None)
+        if alternar is None:
+            self.mensaje("No está disponible en esta versión.", PELIGRO)
+        else:
+            alternar()
+        self.var_multiple.set(bool(self.estado.apagadas))  # refleja lo que hay de verdad (durante la cuenta atrás sigue desmarcada)
 
     def _clic_activo(self) -> None:
         self.var_on.set(not self.var_on.get())

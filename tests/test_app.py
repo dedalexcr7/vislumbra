@@ -207,6 +207,7 @@ class Entorno:
         self.apps: list[App] = []
         self.arranque = ArranqueFalso()
         self.pantallas = PantallasFalsas()
+        self.identidades: list[list[str]] = []  # claves de los monitores a los que se les puso la rampa neutra al volver
         self.menu_inicio = ArranqueFalso()  # el acceso del menú Inicio tiene la misma interfaz: tampoco toca la carpeta real
         self.gestores: list[GestorFalso] = []
         self.procesos: frozenset[str] = frozenset()
@@ -306,7 +307,7 @@ class Entorno:
             prefijo_sistema=self.prefijo, con_bandeja=False, intervalo_vigilancia=0.05,
             oculto=oculto, arranque=self.arranque, menu_inicio=self.menu_inicio, gestor_pantallas=self.pantallas, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
-            crear_energia=self.crear_energia, cuenta_apagado=2, paso_cuenta_ms=20, reintento_ms=20, espera_comprobacion_ms=20,
+            crear_energia=self.crear_energia, cuenta_apagado=2, paso_cuenta_ms=20, restaurar_identidad=lambda ms: self.identidades.append([m.clave for m in ms]), reintento_ms=20, espera_comprobacion_ms=20,
             comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
             instalacion=self.instalacion, descargar_paquete=self.descargar, extraer_paquete=self.extraer, lanzador_ayudante=self.lanzar_ayudante,
         )
@@ -1876,3 +1877,58 @@ def test_al_apagar_con_la_casilla_el_nombre_que_se_guarda_es_el_visible(entorno)
     assert entorno.pantallas.llamadas[-1][3] == "Derecha"  # nunca «Generic PnP Monitor»
     assert a.estado.nombre_visible("clave-3") == "Derecha"
     assert a.estado.conf_persistible().monitores_visibles["clave-3"]["nombre"] == "Derecha"
+
+
+# --- Un monitor que se apagó vuelve con la rampa NEUTRA (antes quedaba con la de un perfil y «Normal» la copiaba) -------------------------
+def test_un_monitor_apagado_vuelve_con_la_rampa_neutra_antes_de_crear_la_sesion_nueva(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.poner_pantalla("clave-3", False)
+    assert entorno.identidades == []  # al apagar no hace falta
+    a.poner_pantalla("clave-3", True)
+    assert entorno.identidades == [["clave-3"]] and "clave-3" not in a._propias
+
+
+def test_un_monitor_que_nunca_apagamos_no_se_toca_al_cambiar_la_lista(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.ms = monitores(3)  # nada que ver con las casillas
+    a._recrear_sesion(avisar=False)
+    assert entorno.identidades == []  # un monitor nuevo o con rampa de otra herramienta se respeta
+
+
+def test_al_abrir_con_pantallas_apagadas_de_otra_ejecucion_vuelven_neutras(entorno):
+    entorno.pantallas.apagadas_["clave-3"] = app_mod.pantallas.Apagada("clave-3", "2.0.1", "Derecha")
+    a = entorno.nueva()
+    a.iniciar()
+    assert entorno.identidades and entorno.identidades[0] == ["clave-3"]
+
+
+def test_la_emergencia_y_el_reset_tambien_dejan_neutras_las_que_vuelven(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.poner_pantalla("clave-3", False)
+    a._atender_emergencia()
+    assert entorno.identidades == [["clave-3"]]
+
+
+def test_al_apagar_el_aplicador_se_para_antes_de_restaurar_la_rampa(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    vivo_al_restaurar = []
+    original = a.sesion.restaurar
+    a.sesion.restaurar = lambda solo=None: (vivo_al_restaurar.append(a.aplicador.vivo), original(solo))[1]
+    a.poner_pantalla("clave-3", False)
+    assert vivo_al_restaurar == [False]  # si no, su vigilancia habría vuelto a poner la rampa del perfil
+
+
+def test_la_casilla_del_panel_hace_lo_mismo_que_el_atajo(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a.alternar_apagado_multiple()
+    assert "Se apagarán las demás pantallas" in a.panel.lbl_aviso.cget("text")
+    assert procesar(a, lambda: len(entorno.pantallas.apagadas_) == 2)

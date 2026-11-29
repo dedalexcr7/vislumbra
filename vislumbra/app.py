@@ -74,6 +74,7 @@ class App:
         crear_energia: Callable[[Callable[[str], None]], energia.VigilanteEnergia] = energia.VigilanteEnergia,
         reintento_ms: int = REINTENTO_RECREAR_MS,
         cuenta_apagado: int = CUENTA_ATRAS_APAGADO,
+        restaurar_identidad: Callable[[list[display.Monitor]], None] = display.restaurar_identidad,
         paso_cuenta_ms: int = 1000,
         espera_comprobacion_ms: int = ESPERA_COMPROBACION_MS,
         comprobar_actualizacion: Callable[[], actualizaciones.Resultado] | None = None,
@@ -95,6 +96,8 @@ class App:
         self._arranque = arranque
         self._menu_inicio = menu_inicio
         self._cambio_propio_hasta = 0.0
+        self._restaurar_identidad = restaurar_identidad
+        self._propias: set[str] = set()  # monitores que apagó Vislumbra: al volver, su rampa se pone neutra (no se toma como «la original»)
         self._cuenta_apagado = cuenta_apagado, paso_cuenta_ms
         self._cuenta_en_marcha: str | None = None  # id del ``after`` de la cuenta atrás del atajo de apagado múltiple
         # Apagar y encender pantallas (fase 9): su estado vive junto a la configuración, no en el repositorio.
@@ -418,16 +421,31 @@ class App:
                 m = next((m for m in self.sesion.monitores if m.clave == clave), None)
                 if m is None:
                     return "Ese monitor ya no está activo."
+                if self.aplicador is not None:
+                    self.aplicador.parar()  # si no, su vigilancia volvería a poner la rampa del perfil justo después de restaurarla
                 try:
                     self.sesion.restaurar(solo=[m.numero])  # su rampa original, antes de apagarlo
                 except display.ErrorPantalla as e:
                     self._registrar(f"No se pudo restaurar la rampa del monitor {m.numero} antes de apagarlo: {e}")
+                self._propias.add(clave)
                 self._pantallas.apagar(m.dispositivo, clave, self.estado.nombre_visible(clave))
         except pantallas.ErrorPantallas as err:
             return str(err)
         finally:
             self._pantallas_cambiaron()
         return None
+
+    def _neutralizar_los_que_vuelven(self, monitores: list[display.Monitor], antes: set[str]) -> None:
+        """Un monitor que Vislumbra apagó puede volver con la rampa que tenía (la de un perfil). La sesión nueva la tomaría como
+        «la original» y «Normal», «Desactivado» y salir devolverían esa en vez de la neutra: el monitor quedaba «bugueado»."""
+        vuelven = [m for m in monitores if m.clave in self._propias and m.clave not in antes]
+        if not vuelven:
+            return
+        try:
+            self._restaurar_identidad(vuelven)
+        except display.ErrorPantalla as e:
+            self._registrar(f"No se pudo dejar neutra la rampa de un monitor que volvió: {e}")
+        self._propias.difference_update(m.clave for m in vuelven)
 
     def _pantallas_cambiaron(self) -> None:
         self._cambio_propio_hasta = self._reloj() + 3.0  # el aplicador puede avisar de este mismo cambio un instante después
@@ -442,7 +460,9 @@ class App:
         try:
             if not self._pantallas.hay_pendientes():
                 return False
+            self._propias.update(a.clave for a in self._pantallas.apagadas())
             self._pantallas.encender_todo()
+            self._neutralizar_los_que_vuelven(self._listar(), set())
         except pantallas.ErrorPantallas as e:
             self._registrar(f"No se pudieron reconectar las pantallas: {e}")
             self.avisos_arranque.append(f"No se pudieron volver a encender las pantallas apagadas: {e}")
@@ -526,6 +546,7 @@ class App:
             monitores = self._listar()
             if not monitores:
                 raise display.MonitorNoEncontrado("no se encuentra ningún monitor activo.")
+            self._neutralizar_los_que_vuelven(monitores, {m.clave for m in self.sesion.monitores})
             nueva = self._crear_sesion(monitores)
             try:
                 nueva.iniciar()
@@ -868,6 +889,10 @@ class App:
         self._avisar_atajo(clave)
 
     # -- atajo de apagado múltiple (Ajustes → Avanzado) -----------------------------------------------------------------------
+    def alternar_apagado_multiple(self) -> None:
+        """Casilla «Solo la principal» del panel: lo mismo que el atajo (cuenta atrás, cancelar, encender)."""
+        self._atajo_apagado_multiple()
+
     def _atajo_apagado_multiple(self) -> None:
         """Apaga **todas las pantallas menos la principal**, tras una cuenta atrás que se cancela volviendo a pulsar el atajo.
         Con pantallas ya apagadas por Vislumbra, el atajo las vuelve a encender al instante."""
@@ -898,10 +923,10 @@ class App:
             self._apagar_las_demas()
             return
         total, paso_ms = self._cuenta_apagado
-        texto = f"Se apagarán las demás pantallas en {restan} s. Pulsa el atajo otra vez para cancelar."
+        texto = f"Se apagarán las demás pantallas en {restan} s. Púlsalo otra vez (atajo o casilla) para cancelar."
         self.panel.mensaje(texto, AVISO, max(2.0, paso_ms / 1000 * 2))
         if restan == total and self.bandeja is not None:
-            self.bandeja.avisar("Apagado de pantallas", f"Se apagarán las demás pantallas en {total} s. La principal queda encendida. Pulsa el atajo para cancelar.")
+            self.bandeja.avisar("Apagado de pantallas", f"Se apagarán las demás pantallas en {total} s. La principal queda encendida. Púlsalo otra vez para cancelar.")
         self._cuenta_en_marcha = self.raiz.after(paso_ms, lambda: self._paso_cuenta_apagado(restan - 1))
 
     def _apagar_las_demas(self) -> None:
@@ -914,7 +939,7 @@ class App:
         if errores:
             self._decir("No se pudieron apagar todas las pantallas", errores[0], PELIGRO)
         else:
-            self._decir("Pantallas apagadas. La principal sigue encendida.", "Pulsa el atajo otra vez para encenderlas.")
+            self._decir("Pantallas apagadas. La principal sigue encendida.", "Púlsalo otra vez (atajo o casilla) para encenderlas.")
 
     def _decir(self, titulo: str, detalle: str, color_: str = AVISO) -> None:
         """Un aviso en el panel y, como puede estar oculto, también en la bandeja."""

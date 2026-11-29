@@ -1147,3 +1147,64 @@ def test_el_nombre_propio_tambien_se_ve_en_la_fila_del_monitor_que_se_edita(mont
     estado.mirar(1)
     p.refrescar()
     assert p.lbl_monitor.cget("text") == "Izquierda"
+
+
+# --- Casilla «Solo la principal» junto a «Activo» (apagado múltiple) ---------------------------------------------------------------------
+def test_la_casilla_del_apagado_multiple_solo_se_ve_si_se_activo_en_avanzado(montaje):
+    p, estado, *_ = montaje
+    assert not visible(p.chk_multiple)  # desactivado por defecto
+    estado.poner_apagado_multiple(True)
+    p.refrescar()
+    assert visible(p.chk_multiple) and p.chk_multiple.master is p.btn_on.master  # en la cabecera, junto a «Activo»
+    estado.poner_apagado_multiple(False)
+    p.refrescar()
+    assert not visible(p.chk_multiple)
+
+
+def test_la_casilla_va_marcada_mientras_haya_pantallas_apagadas(montaje):
+    p, estado, *_ = montaje
+    estado.poner_apagado_multiple(True)
+    p.refrescar()
+    assert p.var_multiple.get() is False
+    estado.actualizar_monitores(MONS[:1])
+    estado.actualizar_apagadas([PestanaApagada("m-2", "x"), PestanaApagada("m-3", "y")])
+    p.refrescar()
+    assert p.var_multiple.get() is True
+
+
+def test_pulsar_la_casilla_pide_al_controlador_el_apagado_y_refleja_el_estado_real(montaje):
+    p, estado, ctl, _ = montaje
+    estado.poner_apagado_multiple(True)
+    p.refrescar()
+    llamadas = []
+    ctl.alternar_apagado_multiple = lambda: llamadas.append(1)  # cuenta atrás: aún no hay nada apagado
+    p.chk_multiple._pulsar(None)
+    assert llamadas == [1] and p.var_multiple.get() is False  # sigue desmarcada hasta que se apague de verdad
+
+
+def test_sin_soporte_del_controlador_la_casilla_avisa(montaje):
+    p, estado, *_ = montaje
+    estado.poner_apagado_multiple(True)
+    p.refrescar()
+    p.chk_multiple._pulsar(None)
+    assert "no está disponible" in p.lbl_aviso.cget("text").lower()
+
+
+def test_mostrar_la_casilla_no_ensancha_la_ventana_ni_el_nombre_largo_tampoco(montaje):
+    p, estado, *_ = montaje
+    sin_casilla = ancho_pedido(p)
+    estado.poner_apagado_multiple(True)
+    p.refrescar()
+    base = ancho_pedido(p)
+    assert base == sin_casilla  # aparece sin cambiar el ancho de la ventana
+    estado.conf.guardar(Perfil("W" * 40, color.Ajuste.uniforme(0.0, 5.0, 1.5)))
+    estado.cambiar_activo("W" * 40)
+    p.refrescar()
+    assert ancho_pedido(p) == base
+
+
+def test_cerrar_ajustes_pone_al_dia_el_panel(montaje):
+    p, estado, *_ = montaje
+    p.abrir_dialogo_ajustes = lambda *a, **kw: estado.poner_apagado_multiple(True)  # el usuario la activa en Avanzado
+    p.abrir_ajustes()
+    assert visible(p.chk_multiple)
