@@ -40,6 +40,7 @@ PETICION_PERFIL = "perfil:"
 INTERVALO_COLA_MS = 50
 ESPERA_RESET_MS = 600  # lo que espera ``--reset`` a que la app suelte la pantalla antes de aplicar la identidad
 REINTENTO_RECREAR_MS = 3000  # si al recuperar las pantallas (tras suspender, etc.) algo falla, se vuelve a intentar cada tanto
+CUENTA_ATRAS_APAGADO = 5  # segundos del atajo de apagado múltiple (se puede cancelar volviendo a pulsarlo)
 ESPERA_COMPROBACION_MS = 2000  # tras un aviso de energía se espera a que Windows termine de despertar las pantallas
 ESPERA_ACTUALIZACION_MS = 3000  # la búsqueda automática de versión nueva (si la casilla está marcada) espera solo a que la app esté lista
 
@@ -72,6 +73,8 @@ class App:
         crear_gestor: Callable[[Callable], teclado.GestorAtajos] = teclado.GestorAtajos,
         crear_energia: Callable[[Callable[[str], None]], energia.VigilanteEnergia] = energia.VigilanteEnergia,
         reintento_ms: int = REINTENTO_RECREAR_MS,
+        cuenta_apagado: int = CUENTA_ATRAS_APAGADO,
+        paso_cuenta_ms: int = 1000,
         espera_comprobacion_ms: int = ESPERA_COMPROBACION_MS,
         comprobar_actualizacion: Callable[[], actualizaciones.Resultado] | None = None,
         espera_actualizacion_ms: int = ESPERA_ACTUALIZACION_MS,
@@ -92,6 +95,8 @@ class App:
         self._arranque = arranque
         self._menu_inicio = menu_inicio
         self._cambio_propio_hasta = 0.0
+        self._cuenta_apagado = cuenta_apagado, paso_cuenta_ms
+        self._cuenta_en_marcha: str | None = None  # id del ``after`` de la cuenta atrás del atajo de apagado múltiple
         # Apagar y encender pantallas (fase 9): su estado vive junto a la configuración, no en el repositorio.
         self._pantallas = gestor_pantallas or pantallas.Pantallas(None if ruta_config is None else Path(ruta_config).with_name(pantallas.NOMBRE_ARCHIVO))
         self._arranque_activo = False
@@ -853,11 +858,69 @@ class App:
                 self._refrescar_todo(persistir=True)
             elif nombre == "preciso":
                 self.panel.alternar_preciso()
+            elif nombre == "apagado_multiple":
+                self._atajo_apagado_multiple()
+                return  # tiene sus propios avisos
         elif tipo == atajos.PERFIL:
             if not e.activo_on:  # si no, no se vería nada: el atajo reactiva la aplicación
                 e.poner_activo(True)
             self._atender_bandeja(tray.PERFIL, nombre)
         self._avisar_atajo(clave)
+
+    # -- atajo de apagado múltiple (Ajustes → Avanzado) -----------------------------------------------------------------------
+    def _atajo_apagado_multiple(self) -> None:
+        """Apaga **todas las pantallas menos la principal**, tras una cuenta atrás que se cancela volviendo a pulsar el atajo.
+        Con pantallas ya apagadas por Vislumbra, el atajo las vuelve a encender al instante."""
+        if self._cuenta_en_marcha is not None:
+            self.raiz.after_cancel(self._cuenta_en_marcha)
+            self._cuenta_en_marcha = None
+            self._decir("Apagado cancelado.", "Las pantallas siguen encendidas.")
+            return
+        if self._pantallas.hay_pendientes():
+            try:
+                self._pantallas.encender_todo()
+            except pantallas.ErrorPantallas as err:
+                self._decir("No se pudieron encender las pantallas", str(err), PELIGRO)
+                return
+            self._pantallas_cambiaron()
+            self._decir("Pantallas encendidas.", "Se volvieron a encender las que estaban apagadas.")
+            return
+        if not any(not m.principal for m in self.sesion.monitores):
+            self._decir("No hay otras pantallas que apagar.", "Solo hay una pantalla activa.")
+            return
+        segundos, _ = self._cuenta_apagado
+        self._cuenta_en_marcha = ""  # en marcha: el primer paso lo pone en el ``after`` de verdad
+        self._paso_cuenta_apagado(segundos)
+
+    def _paso_cuenta_apagado(self, restan: int) -> None:
+        if restan <= 0:
+            self._cuenta_en_marcha = None
+            self._apagar_las_demas()
+            return
+        total, paso_ms = self._cuenta_apagado
+        texto = f"Se apagarán las demás pantallas en {restan} s. Pulsa el atajo otra vez para cancelar."
+        self.panel.mensaje(texto, AVISO, max(2.0, paso_ms / 1000 * 2))
+        if restan == total and self.bandeja is not None:
+            self.bandeja.avisar("Apagado de pantallas", f"Se apagarán las demás pantallas en {total} s. La principal queda encendida. Pulsa el atajo para cancelar.")
+        self._cuenta_en_marcha = self.raiz.after(paso_ms, lambda: self._paso_cuenta_apagado(restan - 1))
+
+    def _apagar_las_demas(self) -> None:
+        claves = [m.clave for m in self.sesion.monitores if not m.principal]
+        errores = []
+        for clave in claves:
+            error = self.poner_pantalla(clave, False)
+            if error:
+                errores.append(error)
+        if errores:
+            self._decir("No se pudieron apagar todas las pantallas", errores[0], PELIGRO)
+        else:
+            self._decir("Pantallas apagadas. La principal sigue encendida.", "Pulsa el atajo otra vez para encenderlas.")
+
+    def _decir(self, titulo: str, detalle: str, color_: str = AVISO) -> None:
+        """Un aviso en el panel y, como puede estar oculto, también en la bandeja."""
+        self.panel.mensaje(f"{titulo} {detalle}".strip(), color_, 10)
+        if self.bandeja is not None:
+            self.bandeja.avisar(titulo, detalle)
 
     def _avisar_atajo(self, clave: tuple[str, str]) -> None:
         modo = self.estado.atajos.aviso
@@ -954,6 +1017,9 @@ class App:
                 print(f"Aviso: no se pudo {que}: {e}", file=sys.stderr)
 
         paso("cancelar el reintento", self._cancelar_reintento)
+        if self._cuenta_en_marcha:
+            paso("cancelar la cuenta atrás del apagado", lambda: self.raiz.after_cancel(self._cuenta_en_marcha))
+            self._cuenta_en_marcha = None
         if self._busqueda_auto is not None:
             paso("cancelar la búsqueda de actualizaciones", lambda: self.raiz.after_cancel(self._busqueda_auto))
             self._busqueda_auto = None

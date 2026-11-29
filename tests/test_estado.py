@@ -816,3 +816,22 @@ def test_un_apagado_no_cuenta_como_monitor_y_conserva_su_perfil_fijo():
     est.actualizar_monitores([Mon(1, "m-1"), Mon(2, "m-2", True), Mon(3, "m-3")])  # vuelve
     est.actualizar_apagadas([])
     assert est.perfil_de_monitor(3).nombre == "Código" and not est.apagadas
+
+
+# --- Atajo de apagado múltiple (Ajustes → Avanzado) ---------------------------------------------------------------------------------
+def test_el_atajo_de_apagado_multiple_solo_se_registra_si_esta_activado():
+    est = Estado(configuracion(), [Mon(1, "m-1", True), Mon(2, "m-2")])
+    assert est.apagado_multiple is False and ("accion", "apagado_multiple") not in est.mapa_atajos()
+    assert ("accion", "emergencia") in est.mapa_atajos()  # los demás siguen igual
+    est.poner_apagado_multiple(True)
+    assert est.mapa_atajos()[("accion", "apagado_multiple")].texto() == "Ctrl+Alt+Shift+A"
+    est.poner_apagado_multiple(False)
+    assert ("accion", "apagado_multiple") not in est.mapa_atajos()
+
+
+def test_el_ajuste_del_apagado_multiple_se_guarda_y_exige_un_booleano():
+    est = Estado(configuracion(), [Mon(1, "m-1", True)])
+    est.poner_apagado_multiple(True)
+    assert est.conf_persistible().apagado_multiple is True
+    with pytest.raises(TypeError):
+        est.poner_apagado_multiple("sí")

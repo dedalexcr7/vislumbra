@@ -43,14 +43,15 @@ _MOSTRAR_TECLA = {
 _VK_A_TECLA = {vk: nombre for nombre, vk in _TECLAS.items()}
 SOLAS_VALIDAS = frozenset({f"F{n}" for n in range(13, 25)} | {"Pause"})  # sin modificador: nadie las usa para escribir
 
-ACCIONES = ("siguiente", "anterior", "comparar", "activo", "panel", "preciso", "emergencia")
+ACCIONES = ("siguiente", "anterior", "comparar", "activo", "panel", "preciso", "emergencia", "apagado_multiple")
 ETIQUETAS = {
     "siguiente": "Siguiente perfil", "anterior": "Perfil anterior", "comparar": "Comparar (A/B)", "activo": "Activo sí o no",
     "panel": "Mostrar u ocultar el panel", "preciso": "Modo preciso", "emergencia": "Emergencia: pantalla original",
+    "apagado_multiple": "Apagar las demás pantallas (la principal queda)",
 }
 DEFECTOS: dict[str, str | None] = {
     "siguiente": "Ctrl+Alt+P", "anterior": "Ctrl+Alt+Shift+P", "comparar": "Ctrl+Alt+B", "activo": "Ctrl+Alt+V",
-    "panel": "Ctrl+Alt+Shift+V", "preciso": None, "emergencia": "Ctrl+Alt+0",
+    "panel": "Ctrl+Alt+Shift+V", "preciso": None, "emergencia": "Ctrl+Alt+0", "apagado_multiple": "Ctrl+Alt+Shift+A",
 }
 AVISOS = ("ninguno", "sonido", "notificacion")
 ETIQUETAS_AVISO = {"ninguno": "Ninguno", "sonido": "Sonido", "notificacion": "Notificación"}

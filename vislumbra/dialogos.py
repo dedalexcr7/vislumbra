@@ -394,6 +394,8 @@ class DialogoAtajos(Dialogo):
 
         titulo("Acciones")
         for accion in ACCIONES_ATAJOS:
+            if accion == "apagado_multiple" and not self.estado.apagado_multiple:
+                continue  # solo aparece si se activó en Ajustes → Avanzado
             self._fila_de((ACCION_ATAJO, accion), ETIQUETAS_ATAJOS[accion], quitable=accion != "emergencia")
         titulo("Perfiles (ir directamente a uno)")
         for nombre in self.estado.nombres():
@@ -681,10 +683,16 @@ class DialogoAjustes(Dialogo):
     def _seccion_avanzado(self) -> tk.Frame:
         m = self._marco()
         self._titulo(m, "Avanzado")
-        tk.Label(
-            m, text="Aquí irán opciones avanzadas más adelante. Por ahora no hay ninguna.", bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(12),
-            anchor="w", justify="left", wraplength=px(360),
-        ).pack(fill="x")
+        self.var_multiple = tk.BooleanVar(master=self, value=self.estado.apagado_multiple)
+        self.chk_multiple = Casilla(m, "Activar atajo de apagado múltiple", self.var_multiple, self._multiple_cambiado)
+        self.chk_multiple.pack(anchor="w")
+        self.lbl_multiple = tk.Label(
+            m, bg=FONDO_VENTANA, fg=TEXTO_SUAVE, font=fuente(11), anchor="w", justify="left", wraplength=px(360),
+            text="Con el atajo se apagan todas las pantallas menos la principal, tras una cuenta atrás de 5 segundos que puedes "
+                 "cancelar pulsándolo otra vez. Si ya están apagadas, el atajo las vuelve a encender al instante. La pantalla "
+                 "principal siempre queda encendida. Al activarlo aparece en «Atajos de teclado…» para que elijas la combinación.",
+        )
+        self.lbl_multiple.pack(fill="x", pady=(0, px(6)))
         return m
 
     def _seccion_actualizaciones(self) -> tk.Frame:
@@ -926,6 +934,11 @@ class DialogoAjustes(Dialogo):
     # -- casilla y otros diálogos ----------------------------------------------------------------------------------
     def _al_abrir_cambiado(self) -> None:
         self.estado.poner_actualizaciones_al_abrir(bool(self.var_al_abrir.get()))
+        self._al_cambiar()
+
+    def _multiple_cambiado(self) -> None:
+        """Casilla del atajo de apagado múltiple: al guardarse, la app lo registra o lo libera en Windows."""
+        self.estado.poner_apagado_multiple(bool(self.var_multiple.get()))
         self._al_cambiar()
 
     def _inicio_cambiado(self) -> None:

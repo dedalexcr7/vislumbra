@@ -91,6 +91,7 @@ class Estado:
         self._auto: _Automatico | None = None
         self.atajos: Atajos = conf.atajos.copia()  # atajos globales (se editan en el diálogo «Atajos…»)
         self.actualizaciones_al_abrir: bool = conf.actualizaciones_al_abrir  # casilla de Ajustes
+        self.apagado_multiple: bool = conf.apagado_multiple  # casilla de Ajustes → Avanzado: ¿está activo el atajo de apagar las demás?
         self._sobre: dict[str, tuple[str, str]] = {}  # clave de monitor -> (programa, perfil) puesto por un programa
         self.programa_global: str | None = None  # el programa que cambió el perfil activo, si lo hay
         self._trabajo: dict[str, Perfil] = {}  # copias con cambios sin guardar, por nombre
@@ -301,6 +302,12 @@ class Estado:
             raise TypeError("la casilla debe ser verdadero o falso.")
         self.actualizaciones_al_abrir = valor
 
+    def poner_apagado_multiple(self, valor: bool) -> None:
+        """Casilla «Activar atajo de apagado múltiple» de Ajustes → Avanzado (se guarda con ``persistir``)."""
+        if not isinstance(valor, bool):
+            raise TypeError("la casilla debe ser verdadero o falso.")
+        self.apagado_multiple = valor
+
     def restaurar_atajos(self) -> list[str]:
         """Pone los atajos de las acciones en sus valores por defecto (los de perfil no se tocan)."""
         return self.atajos.restaurar_defectos()
@@ -311,8 +318,12 @@ class Estado:
         self.atajos.aviso = aviso
 
     def mapa_atajos(self) -> dict[tuple[str, str], Combinacion]:
-        """Lo que hay que registrar en Windows: solo atajos de perfiles que existen."""
-        return {k: c for k, c in self.atajos.elementos() if k[0] == "accion" or self._existe(k[1])}
+        """Lo que hay que registrar en Windows: solo atajos de perfiles que existen y, el de apagar las demás pantallas,
+        únicamente si está activado en Ajustes → Avanzado."""
+        return {
+            k: c for k, c in self.atajos.elementos()
+            if (k == ("accion", "apagado_multiple") and self.apagado_multiple) or (k[0] == "accion" and k[1] != "apagado_multiple") or (k[0] != "accion" and self._existe(k[1]))
+        }
 
     # -- programas: perfil automático ----------------------------------------------------------------------------
     def asociar_programa(self, exe: str, nombre: str, alcance: str = ALCANCE_ACTIVO) -> str:
@@ -722,4 +733,5 @@ class Estado:
             programas=[a for a in self.programas if guardado(a.perfil)],
             atajos=self._atajos_guardables(guardado),
             actualizaciones_al_abrir=self.actualizaciones_al_abrir,
+            apagado_multiple=self.apagado_multiple,
         )

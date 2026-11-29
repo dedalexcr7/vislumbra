@@ -395,7 +395,7 @@ def test_la_casilla_de_actualizaciones_va_desmarcada_y_se_guarda_de_ida_y_vuelta
     ruta = tmp_path / "config.json"
     conf.actualizaciones_al_abrir = True
     perfiles.guardar_en(conf, ruta)
-    assert json.loads(ruta.read_text(encoding="utf-8"))["ajustes"] == {"actualizaciones_al_abrir": True}
+    assert json.loads(ruta.read_text(encoding="utf-8"))["ajustes"] == {"actualizaciones_al_abrir": True, "apagado_multiple": False}
     leida, avisos = perfiles.cargar(ruta)
     assert leida.actualizaciones_al_abrir is True and avisos == []
 
@@ -428,3 +428,23 @@ def test_una_version_anterior_de_la_app_ignora_el_campo_nuevo(conf):
     assert "ajustes" in datos
     # una app que no conozca «ajustes» solo lee las claves que sabe: el resto del archivo no cambia
     assert {"version", "perfiles", "perfil_activo", "programas", "atajos", "monitores"} <= set(datos)
+
+
+def test_el_atajo_de_apagado_multiple_va_desmarcado_y_se_guarda_de_ida_y_vuelta(tmp_path, conf):
+    assert conf.apagado_multiple is False
+    ruta = tmp_path / "config.json"
+    conf.apagado_multiple = True
+    perfiles.guardar_en(conf, ruta)
+    assert json.loads(ruta.read_text(encoding="utf-8"))["ajustes"]["apagado_multiple"] is True
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.apagado_multiple is True and avisos == []
+
+
+def test_un_archivo_con_ajustes_viejos_deja_el_apagado_multiple_desmarcado(tmp_path, conf):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(conf, ruta)
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    datos["ajustes"] = {"actualizaciones_al_abrir": True}  # como lo escribió una versión anterior
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.apagado_multiple is False and leida.actualizaciones_al_abrir is True and avisos == []

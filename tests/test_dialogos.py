@@ -264,7 +264,7 @@ def dialogo_atajos(ventana):
 
 def test_el_dialogo_muestra_las_acciones_y_los_perfiles_con_sus_combinaciones(dialogo_atajos):
     d, estado, _, _ = dialogo_atajos
-    assert [k for k in d.filas_ui if k[0] == "accion"] == [("accion", a) for a in _atajos.ACCIONES]
+    assert [k for k in d.filas_ui if k[0] == "accion"] == [("accion", a) for a in _atajos.ACCIONES if a != "apagado_multiple"]  # solo si se activa en Avanzado
     assert [k[1] for k in d.filas_ui if k[0] == "perfil"] == ["Normal", "Oscuro", "Código"]
     assert d.filas_ui[("accion", "siguiente")]["comb"].cget("text") == "Ctrl+Alt+P"
     assert d.filas_ui[("accion", "anterior")]["comb"].cget("text") == "Ctrl+Alt+Mayús+P"
@@ -697,11 +697,21 @@ def test_general_tiene_programas_y_atajos(ajustes):
     assert dentro(a.d.btn_buscar, a.d.secciones["actualizaciones"]) and dentro(a.d.chk_al_abrir, a.d.secciones["actualizaciones"])
 
 
-def test_avanzado_esta_preparado_para_lo_que_venga(ajustes):
+def test_avanzado_tiene_la_casilla_del_atajo_de_apagado_multiple_con_su_explicacion(ajustes):
     a = ajustes()
     a.d.items_lateral["avanzado"].invocar()
-    textos = [w.cget("text") for w in a.d.secciones["avanzado"].winfo_children() if isinstance(w, tk.Label)]
-    assert any("Avanzado" == t for t in textos) and any("más adelante" in t for t in textos)
+    assert a.d.chk_multiple.master is a.d.secciones["avanzado"] and a.d.var_multiple.get() is False  # desmarcada por defecto
+    texto = a.d.lbl_multiple.cget("text")
+    assert "menos la principal" in texto and "5 segundos" in texto and "cancelar" in texto and "principal siempre queda encendida" in texto
+    assert "Atajos de teclado" in texto  # explica dónde aparece al activarlo
+
+
+def test_la_casilla_del_apagado_multiple_se_guarda_y_avisa_a_la_app(ajustes):
+    a = ajustes()
+    a.d.chk_multiple._pulsar(None)
+    assert a.estado.apagado_multiple is True and len(a.cambios) >= 1
+    a.d.chk_multiple._pulsar(None)
+    assert a.estado.apagado_multiple is False
 
 
 def test_la_ventana_no_cambia_de_tamano_al_cambiar_de_seccion(ajustes):
@@ -962,3 +972,15 @@ def test_ajustes_menu_inicio_parte_marcada_si_ya_existe_y_si_falla_vuelve_atras(
         assert "no permitió" in d.lbl_inicio.cget("text")
     finally:
         d.destroy()
+
+
+def test_el_atajo_de_apagado_multiple_solo_aparece_en_atajos_si_esta_activado(dialogo_atajos, ventana):
+    d, estado, gestor, _ = dialogo_atajos
+    assert ("accion", "apagado_multiple") not in d.filas_ui
+    estado.poner_apagado_multiple(True)
+    d2 = dialogos.DialogoAtajos(ventana, estado, gestor, lambda: None, lambda: {})
+    try:
+        assert ("accion", "apagado_multiple") in d2.filas_ui
+        assert d2.filas_ui[("accion", "apagado_multiple")]["comb"].cget("text") == "Ctrl+Alt+Mayús+A"
+    finally:
+        d2.destroy()

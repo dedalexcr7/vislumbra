@@ -165,3 +165,13 @@ def test_la_ruta_por_defecto_vive_en_appdata_fuera_del_repositorio(monkeypatch, 
 def test_la_serializacion_real_conserva_los_datos_crudos():
     d = Disposicion(TRES, ((b"\x01\x02", b"\x03"), (b"\x04" * 64,)))
     assert pantallas.ApiWindows.de_json(pantallas.ApiWindows.a_json(d)) == d
+
+
+def test_si_se_apaga_la_principal_pasa_a_serlo_la_de_menor_numero():
+    quedan = [p for p in TRES if p.gdi != r"\\.\DISPLAY6"]  # sin la principal: quedan la 1 (interna) y la 7 (pequeña)
+    assert pantallas.elegir_principal(quedan).nombre == "Interna"  # la de menor número, no la más cercana en el escritorio
+    assert pantallas.elegir_principal(reversed(quedan)).gdi == r"\\.\DISPLAY1"
+
+
+def test_el_numero_de_una_pantalla_se_lee_del_final_de_su_nombre():
+    assert pantallas.numero_gdi(r"\\.\DISPLAY12") == 12 and pantallas.numero_gdi("sin número") == 10**6

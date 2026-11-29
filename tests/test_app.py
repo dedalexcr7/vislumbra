@@ -306,7 +306,7 @@ class Entorno:
             prefijo_sistema=self.prefijo, con_bandeja=False, intervalo_vigilancia=0.05,
             oculto=oculto, arranque=self.arranque, menu_inicio=self.menu_inicio, gestor_pantallas=self.pantallas, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
-            crear_energia=self.crear_energia, reintento_ms=20, espera_comprobacion_ms=20,
+            crear_energia=self.crear_energia, cuenta_apagado=2, paso_cuenta_ms=20, reintento_ms=20, espera_comprobacion_ms=20,
             comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
             instalacion=self.instalacion, descargar_paquete=self.descargar, extraer_paquete=self.extraer, lanzador_ayudante=self.lanzar_ayudante,
         )
@@ -1811,3 +1811,57 @@ def test_la_app_guarda_el_estado_de_las_pantallas_junto_a_la_configuracion(entor
     a = App(raiz=entorno.ventana, ruta_config=tmp_path / "config.json", ruta_peticion_=entorno.ruta_peticion, listar=entorno.listar,
             leer=entorno.leer, crear_sesion=entorno.crear_sesion, prefijo_sistema=entorno.prefijo, con_bandeja=False)
     assert a._pantallas.ruta == tmp_path / "pantallas.json"
+
+
+# --- Atajo de apagado múltiple: cuenta atrás, cancelar, apagar las demás (la principal queda) y volver a encender ----------------------------
+def test_el_atajo_apaga_todas_menos_la_principal_tras_la_cuenta_atras(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a._atender_atajo(("accion", "apagado_multiple"))
+    assert "Se apagarán las demás pantallas" in a.panel.lbl_aviso.cget("text") and not entorno.pantallas.apagadas_  # aún no
+    assert procesar(a, lambda: len(entorno.pantallas.apagadas_) == 2)
+    assert [m.numero for m in a.estado.monitores] == [2] and a.estado.monitores[0].principal  # la principal sigue encendida
+    assert {p.clave for p in a.estado.apagadas} == {"clave-1", "clave-3"} and a._cuenta_en_marcha is None
+
+
+def test_pulsar_el_atajo_durante_la_cuenta_atras_la_cancela(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a._atender_atajo(("accion", "apagado_multiple"))
+    a._atender_atajo(("accion", "apagado_multiple"))  # segunda pulsación: cancelar
+    assert "cancelado" in a.panel.lbl_aviso.cget("text") and a._cuenta_en_marcha is None
+    procesar(a, lambda: False, 0.3)
+    assert not entorno.pantallas.apagadas_ and len(a.estado.monitores) == 3
+
+
+def test_con_pantallas_apagadas_el_atajo_las_enciende_al_instante(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a._atender_atajo(("accion", "apagado_multiple"))
+    assert procesar(a, lambda: len(entorno.pantallas.apagadas_) == 2)
+    a._atender_atajo(("accion", "apagado_multiple"))  # sin cuenta atrás
+    assert not entorno.pantallas.apagadas_ and [m.numero for m in a.estado.monitores] == [1, 2, 3] and not a.estado.apagadas
+    assert a._cuenta_en_marcha is None
+
+
+def test_con_una_sola_pantalla_el_atajo_no_hace_nada(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    entorno.ms = entorno.ms[1:2]  # solo la principal
+    a._recrear_sesion(avisar=False)
+    a._atender_atajo(("accion", "apagado_multiple"))
+    assert "No hay otras pantallas" in a.panel.lbl_aviso.cget("text") and a._cuenta_en_marcha is None
+
+
+def test_cerrar_la_app_durante_la_cuenta_atras_la_cancela_y_no_apaga_nada(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    conectar_lista(entorno)
+    a._atender_atajo(("accion", "apagado_multiple"))
+    a._parar_todo()
+    assert a._cuenta_en_marcha is None
+    time.sleep(0.2)
+    assert not entorno.pantallas.apagadas_

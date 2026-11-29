@@ -17,6 +17,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
 from ctypes import wintypes as W
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,6 +60,18 @@ class Apagada:
     clave: str  # clave del monitor en Vislumbra (``display.Monitor.clave``)
     id: str  # su destino en la disposición original
     nombre: str
+
+
+def numero_gdi(gdi: str) -> int:
+    """El número de ``\\\\.\\DISPLAY6`` (6). Lo que no tenga número va al final."""
+    m = re.search(r"(\d+)$", gdi)
+    return int(m.group(1)) if m else 10**6
+
+
+def elegir_principal(pantallas) -> "Pantalla":
+    """Si se apaga la principal, pasa a serlo **la de menor número** de las que quedan (como hace Windows al desconectarla),
+    no la más cercana en el escritorio."""
+    return min(pantallas, key=lambda p: numero_gdi(p.gdi))
 
 
 # --- Windows (ctypes) -------------------------------------------------------------------------------------------------
@@ -180,7 +193,11 @@ class ApiWindows:
             raise ErrorPantallas("No quedaría ninguna pantalla activa.")
         posiciones = {r.fuente.modo: _posicion(modos[r.fuente.modo])[:2] for r in elegidas}
         if (0, 0) not in posiciones.values():
-            dx, dy = min(posiciones.values(), key=lambda p: abs(p[0]) + abs(p[1]))
+            conocidas = {p.id: p for p in original.pantallas}
+            candidatas = [conocidas[_id_destino(r)] for r in elegidas if _id_destino(r) in conocidas]
+            nueva = elegir_principal(candidatas) if candidatas else None
+            ruta_nueva = next((r for r in elegidas if nueva is not None and _id_destino(r) == nueva.id), elegidas[0])
+            dx, dy = posiciones[ruta_nueva.fuente.modo]
             for i in posiciones:
                 _desplazar(modos[i], dx, dy)
         cr, cm = (_Ruta * len(elegidas))(*elegidas), (_Modo * len(modos))(*modos)

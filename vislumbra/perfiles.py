@@ -133,6 +133,7 @@ class Configuracion:
     programas: list[Asociacion] = field(default_factory=list)  # programa (.exe) -> perfil que se activa solo
     atajos: Atajos = field(default_factory=Atajos.por_defecto)  # atajos de teclado globales
     actualizaciones_al_abrir: bool = False  # casilla de Ajustes: buscar versión nueva al abrir la app (desmarcada por defecto)
+    apagado_multiple: bool = False  # casilla de Ajustes → Avanzado: activa el atajo de apagar las demás pantallas (desmarcada por defecto)
     avisos_lectura: list[str] = field(default_factory=list, repr=False, compare=False)  # lo que se descartó al leer
 
     # -- consulta
@@ -277,7 +278,7 @@ class Configuracion:
             "perfil_activo": self.perfil_activo,
             "programas": [{"exe": a.exe, "perfil": a.perfil, "alcance": a.alcance} for a in self.programas],
             "atajos": self.atajos.a_json(),
-            "ajustes": {"actualizaciones_al_abrir": self.actualizaciones_al_abrir},
+            "ajustes": {"actualizaciones_al_abrir": self.actualizaciones_al_abrir, "apagado_multiple": self.apagado_multiple},
             "monitores": {
                 k: ({"asignacion": ASIGNACION_ACTIVO} if v is None
                     else {"asignacion": ASIGNACION_FIJO, "perfil": v})
@@ -329,8 +330,9 @@ class Configuracion:
         if "ajustes" in datos:  # opcional (sigue siendo la versión 1): lo ilegible se ignora con un aviso
             ajustes = datos["ajustes"]
             valor = ajustes.get("actualizaciones_al_abrir", False) if isinstance(ajustes, dict) else None
-            if isinstance(valor, bool):
-                conf.actualizaciones_al_abrir = valor
+            multiple = ajustes.get("apagado_multiple", False) if isinstance(ajustes, dict) else None
+            if isinstance(valor, bool) and isinstance(multiple, bool):
+                conf.actualizaciones_al_abrir, conf.apagado_multiple = valor, multiple
             else:
                 conf.avisos_lectura.append("«ajustes» del archivo de configuración no es válido: se usan los valores por defecto.")
         return conf
