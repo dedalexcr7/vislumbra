@@ -335,6 +335,8 @@ class Controlador(Protocol):
 
     def rampas_cambiaron(self) -> None: ...  # empuja ``estado.rampas()`` al aplicador
 
+    # Opcional (fase 9): ``poner_pantalla(clave, encendida) -> str | None`` apaga o enciende un monitor; devuelve el error, si lo hay.
+
     def persistir(self) -> None: ...  # escribe la configuración (perfiles, activo y monitores)
 
     def ocultar_panel(self) -> None: ...
@@ -362,7 +364,8 @@ class Panel:
         self._invisible_minimizada = False  # minimizada y a opacidad 0, para reaparecer ya pintada (ver ``_al_minimizar``)
         self._arrastre_ini: tuple[int, int, int, int] | None = None
         self._t_menu = -1e9  # cuándo se cerró la lista de perfiles por última vez
-        self._pestanas: dict[int, tuple] = {}  # monitor -> (tarjeta, etiqueta del título, etiqueta del perfil)
+        self._pestanas: dict[int | str, tuple] = {}  # monitor (o clave del apagado) -> (tarjeta, etiqueta del título, etiqueta del perfil)
+        self._casillas: dict[int | str, tuple] = {}  # lo mismo -> (variable, casilla de encendido)
         self._estructura_pestanas: tuple = ()  # (número, principal) de cada pestaña creada
         self._botones_fijos: dict[str, Boton] = {}  # perfil -> botón de la lista de perfiles fijos
         self._nombres_fijos: tuple[str, ...] | None = None  # perfiles con los que se construyó esa lista
@@ -810,21 +813,23 @@ class Panel:
         """Pestañas de monitor. Solo se crean de nuevo si cambia la lista de monitores: recrearlas en cada
         ``refrescar`` encogía la ventana y repintaba todo (I-13). Lo demás se actualiza en su sitio."""
         e = self.estado
-        if len(e.monitores) <= 1:
+        if not e.hay_pestanas:
             for w in self.marco_pestanas.winfo_children():
                 w.destroy()
-            self._pestanas, self._estructura_pestanas = {}, ()
+            self._pestanas, self._casillas, self._estructura_pestanas = {}, {}, ()
             self.marco_pestanas.pack_forget()
             return
-        datos = e.pestanas()
-        estructura = tuple((p.numero, p.principal) for p in datos)
+        datos, apagadas = e.pestanas(), e.apagadas
+        estructura = tuple((p.numero, p.principal, p.clave) for p in datos) + tuple(("apagada", a.clave, a.nombre) for a in apagadas)
         if estructura != self._estructura_pestanas:
-            self._crear_pestanas(datos)
+            self._crear_pestanas(datos, apagadas)
             self._estructura_pestanas = estructura
         if not self.marco_pestanas.winfo_manager():
             self.marco_pestanas.pack(fill="x", pady=(0, px(14)), before=self.bloque_monitor)
-        ancho_tarjeta = (px(self.ANCHO) - 2 - 2 * px(16) - (len(datos) - 1) * px(8)) // len(datos)
-        interior = ancho_tarjeta - 2 * px(8) - px(14)  # la etiqueta de Tk mide unos 9 px más que el texto
+        total = len(datos) + len(apagadas)
+        ancho_tarjeta = (px(self.ANCHO) - 2 - 2 * px(16) - (total - 1) * px(8)) // total
+        interior = ancho_tarjeta - 2 * px(8) - px(14) - px(26)  # la etiqueta de Tk mide unos 9 px más que el texto; la casilla (abajo a la derecha, bajo el subtítulo), 26
+        ultima = len(datos) <= 1  # la última pantalla activa no se puede apagar: su casilla se oscurece
         for p in datos:
             marco, lbl_titulo, lbl_sub = self._pestanas[p.numero]
             elegida = p.numero == e.mirado
@@ -834,24 +839,57 @@ class Panel:
             sub = self._subtitulo_pestana(p.perfil, sufijo, interior)
             lbl_titulo.configure(bg=fondo)
             lbl_sub.configure(text=sub, bg=fondo, fg=ACENTO if (p.fijo or p.programa) else TEXTO_SUAVE)
+            var, casilla = self._casillas[p.numero]
+            var.set(True)
+            casilla.configure(bg=fondo, state="disabled" if ultima else "normal")
+        for a in apagadas:
+            marco, lbl_titulo, lbl_sub = self._pestanas[a.clave]
+            marco.reconfigurar(PESTANA, BORDE_BOTON, None)
+            lbl_titulo.configure(text=recortar(self._fuente(13, True), a.nombre, interior + px(26)), bg=PESTANA)  # la casilla está abajo: el nombre usa todo el ancho
+            lbl_sub.configure(text="apagado", bg=PESTANA)
+            var, casilla = self._casillas[a.clave]
+            var.set(False)
+            casilla.configure(bg=PESTANA, state="normal")
 
-    def _crear_pestanas(self, datos) -> None:
+    def _crear_pestanas(self, datos, apagadas=()) -> None:
         for w in self.marco_pestanas.winfo_children():
             w.destroy()
-        self._pestanas = {}
+        self._pestanas, self._casillas = {}, {}
         for i, p in enumerate(datos):
-            marco = Tarjeta(self.marco_pestanas, PESTANA, BORDE_BOTON, radio=8, padx=8, pady=7, cursor="hand2")
-            self.marco_pestanas.columnconfigure(i, weight=1, uniform="pestana")
-            marco.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else px(8), 0))
             titulo = f"Monitor {p.numero}" + (" · principal" if p.principal else "")
-            marco.bind("<Button-1>", lambda ev, n=p.numero: self._mirar(n))
-            etiquetas = []
-            for texto, col, fuente_ in ((titulo, TEXTO, fuente(13, True)), ("", TEXTO_SUAVE, fuente(11))):
-                lbl = tk.Label(marco, text=texto, bg=PESTANA, fg=col, font=fuente_, anchor="w", padx=0, pady=0)
-                lbl.pack(fill="x")
-                lbl.bind("<Button-1>", lambda ev, n=p.numero: self._mirar(n))
-                etiquetas.append(lbl)
-            self._pestanas[p.numero] = (marco, *etiquetas)
+            self._crear_pestana(i, p.numero, p.clave, titulo, lambda n=p.numero: self._mirar(n), True)
+        for j, a in enumerate(apagadas, start=len(datos)):
+            self._crear_pestana(j, a.clave, a.clave, a.nombre, None, False)
+
+    def _crear_pestana(self, columna: int, llave, clave: str, titulo: str, al_elegir, encendida: bool) -> None:
+        """Una pestaña de monitor: dos líneas de texto a la izquierda y, a la derecha, la casilla que lo enciende o apaga.
+        Pulsar la casilla solo la cambia; pulsar el resto de la pestaña elige el monitor que se edita (si está encendido)."""
+        marco = Tarjeta(self.marco_pestanas, PESTANA, BORDE_BOTON, radio=8, padx=8, pady=7, cursor="hand2" if al_elegir else "arrow")
+        self.marco_pestanas.columnconfigure(columna, weight=1, uniform="pestana")
+        marco.grid(row=0, column=columna, sticky="ew", padx=(0 if columna == 0 else px(8), 0))
+        if al_elegir:
+            marco.bind("<Button-1>", lambda ev: al_elegir())
+        etiquetas = []
+        for texto, col, fuente_ in ((titulo, TEXTO if encendida else TEXTO_SUAVE, fuente(13, True)), ("", TEXTO_SUAVE, fuente(11))):
+            lbl = tk.Label(marco, text=texto, bg=PESTANA, fg=col, font=fuente_, anchor="w", padx=0, pady=0)
+            lbl.pack(fill="x")
+            if al_elegir:
+                lbl.bind("<Button-1>", lambda ev: al_elegir())
+            etiquetas.append(lbl)
+        var = tk.BooleanVar(master=self.raiz, value=encendida)
+        casilla = Casilla(marco, "", var, lambda c=clave, v=var: self._cambiar_pantalla(c, v))
+        casilla.place(relx=1.0, rely=1.0, anchor="se")  # abajo a la derecha: no tapa el nombre del monitor
+        self._pestanas[llave] = (marco, *etiquetas)
+        self._casillas[llave] = (var, casilla)
+
+    def _cambiar_pantalla(self, clave: str, var: tk.BooleanVar) -> None:
+        """La casilla de una pestaña: apaga o enciende ese monitor al instante. Si Windows no lo permite, vuelve a su sitio."""
+        quiere = bool(var.get())
+        poner = getattr(self.ctl, "poner_pantalla", None)
+        error = poner(clave, quiere) if poner is not None else "no está disponible en esta versión"
+        if error:
+            var.set(not quiere)
+            self.mensaje(error, PELIGRO, 15)
 
     # -- acciones ---------------------------------------------------------------------------------------------------------------
     def _aplicar(self, persistir: bool = False) -> None:

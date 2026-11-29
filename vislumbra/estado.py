@@ -69,12 +69,22 @@ class Pestana:
     perfil: str
     fijo: bool
     programa: str | None = None  # el programa que le puso el perfil ahora mismo, si lo hay
+    clave: str = ""  # clave estable del monitor (para su casilla de apagar)
+
+
+@dataclass(frozen=True)
+class PestanaApagada:
+    """Un monitor que Vislumbra apagó: sigue como pestaña atenuada para poder volver a encenderlo."""
+
+    clave: str
+    nombre: str
 
 
 class Estado:
     def __init__(self, conf: Configuracion, monitores: list[MonitorLike]):
         self.conf = conf  # lo guardado en disco (perfiles); no cambia hasta guardar
         self.monitores = list(monitores)
+        self.apagadas: list[PestanaApagada] = []  # monitores apagados por Vislumbra (fase 9)
         self.activo: str = conf.perfil_activo
         self._fijos: dict[str, str | None] = dict(conf.monitores)
         self.programas: list[Asociacion] = list(conf.programas)  # programa -> perfil que se activa solo
@@ -106,6 +116,14 @@ class Estado:
     def mirar(self, numero: int) -> None:
         if any(m.numero == numero for m in self.monitores):
             self.mirado = numero
+
+    def actualizar_apagadas(self, apagadas: list[PestanaApagada]) -> None:
+        self.apagadas = list(apagadas)
+
+    @property
+    def hay_pestanas(self) -> bool:
+        """Con un solo monitor y ninguno apagado no hay nada que elegir: no se muestran pestañas ni casillas."""
+        return len(self.monitores) + len(self.apagadas) > 1
 
     def actualizar_monitores(self, monitores: list[MonitorLike]) -> None:
         """Cambió la lista de monitores: lo asignado se conserva por clave; los nuevos siguen al activo."""
@@ -146,7 +164,7 @@ class Estado:
     def pestanas(self) -> list[Pestana]:
         return [
             Pestana(m.numero, m.principal, self.perfil_de_monitor(m.numero).nombre,
-                    self.asignacion(m.clave) is not None, self._sobre.get(m.clave, (None,))[0])
+                    self.asignacion(m.clave) is not None, self._sobre.get(m.clave, (None,))[0], m.clave)
             for m in self.monitores
         ]
 

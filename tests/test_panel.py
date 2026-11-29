@@ -187,7 +187,7 @@ def test_grafico_dibuja_una_curva_o_tres(raiz):
 # --- La ventana ------------------------------------------------------------------------------------------------
 from dataclasses import dataclass  # noqa: E402
 
-from vislumbra.estado import Estado  # noqa: E402
+from vislumbra.estado import Estado, PestanaApagada  # noqa: E402
 from vislumbra.panel import Panel  # noqa: E402
 from vislumbra.perfiles import Configuracion, Perfil  # noqa: E402
 
@@ -997,3 +997,93 @@ def test_ocultar_una_minimizada_no_la_deja_invisible_para_siempre(montaje):
     p.raiz.update()
     assert float(p.raiz.attributes("-alpha")) == 1.0 and p.visible
     p.ocultar()
+
+
+# --- Casillas de encendido en las pestañas de monitor (fase 9) -----------------------------------------------------------------------
+def pulsar_casilla(p, llave):
+    p._casillas[llave][1]._pulsar(None)
+
+
+def test_cada_pestana_tiene_su_casilla_marcada_abajo_a_la_derecha(montaje):
+    p, *_ = montaje
+    assert set(p._casillas) == {1, 2, 3} and all(v.get() for v, _ in p._casillas.values())
+    info = p._casillas[1][1].place_info()
+    assert info["anchor"] == "se" and float(info["relx"]) == 1.0 and float(info["rely"]) == 1.0  # no tapa el nombre
+
+
+def test_pulsar_la_casilla_apaga_ese_monitor_sin_cambiar_el_que_se_edita(montaje):
+    p, estado, ctl, _ = montaje
+    pedidos = []
+    ctl.poner_pantalla = lambda clave, encendida: pedidos.append((clave, encendida))
+    estado.mirar(2)
+    pulsar_casilla(p, 3)
+    assert pedidos == [("m-3", False)] and estado.mirado == 2
+
+
+def test_si_windows_no_deja_apagarlo_la_casilla_vuelve_y_se_avisa(montaje):
+    p, _, ctl, _ = montaje
+    ctl.poner_pantalla = lambda clave, encendida: "No se puede apagar la última pantalla activa."
+    pulsar_casilla(p, 1)
+    assert p._casillas[1][0].get() is True and "última" in p.lbl_aviso.cget("text")
+
+
+def test_sin_soporte_del_controlador_no_se_apaga_nada(montaje):
+    p, *_ = montaje  # el doble no tiene ``poner_pantalla``
+    pulsar_casilla(p, 1)
+    assert p._casillas[1][0].get() is True and "no está disponible" in p.lbl_aviso.cget("text")
+
+
+def test_un_monitor_apagado_sigue_como_pestana_atenuada_y_se_enciende_con_su_casilla(montaje):
+    p, estado, ctl, _ = montaje
+    pedidos = []
+    ctl.poner_pantalla = lambda clave, encendida: pedidos.append((clave, encendida))
+    estado.actualizar_monitores(MONS[:2])
+    estado.actualizar_apagadas([PestanaApagada("m-3", "LG HD")])
+    p.refrescar()
+    assert len(pestanas(p)) == 3 and set(p._casillas) == {1, 2, "m-3"}
+    marco, lbl_titulo, lbl_sub = p._pestanas["m-3"]
+    assert lbl_titulo.cget("text") == "LG HD" and lbl_sub.cget("text") == "apagado" and p._casillas["m-3"][0].get() is False
+    estado.mirar(1)
+    marco.event_generate("<Button-1>")  # pulsar la pestaña apagada no la elige para editar
+    assert estado.mirado == 1
+    pulsar_casilla(p, "m-3")
+    assert pedidos == [("m-3", True)]
+
+
+def test_la_ultima_pantalla_activa_tiene_la_casilla_oscurecida(montaje):
+    p, estado, *_ = montaje
+    estado.actualizar_monitores(MONS[:1])
+    estado.actualizar_apagadas([PestanaApagada("m-2", "LG HD"), PestanaApagada("m-3", "Otra")])
+    p.refrescar()
+    assert visible(p.marco_pestanas)  # con un solo monitor activo pero apagados, siguen las pestañas
+    assert p._casillas[1][1].cget("state") == "disabled" and p._casillas["m-2"][1].cget("state") == "normal"
+    pedidos = []
+    p.ctl.poner_pantalla = lambda clave, encendida: pedidos.append((clave, encendida))
+    pulsar_casilla(p, 1)
+    assert pedidos == []  # desactivada: no hace nada
+
+
+def test_con_dos_activos_ninguna_casilla_esta_oscurecida(montaje):
+    p, estado, *_ = montaje
+    estado.actualizar_monitores(MONS[:2])
+    p.refrescar()
+    assert all(c.cget("state") == "normal" for _, c in p._casillas.values())
+
+
+def test_refrescar_no_recrea_las_pestanas_con_apagados(montaje):
+    p, estado, *_ = montaje
+    estado.actualizar_monitores(MONS[:2])
+    estado.actualizar_apagadas([PestanaApagada("m-3", "LG HD")])
+    p.refrescar()
+    antes = pestanas(p)
+    p.refrescar()
+    assert pestanas(p) == antes
+
+
+def test_un_nombre_de_monitor_apagado_muy_largo_se_recorta(montaje):
+    p, estado, *_ = montaje
+    estado.actualizar_monitores(MONS[:2])
+    estado.actualizar_apagadas([PestanaApagada("m-3", "Un monitor con un nombre larguísimo que no cabe " * 3)])
+    p.refrescar()
+    texto = p._pestanas["m-3"][1].cget("text")
+    assert texto.endswith("…") and len(texto) < 60

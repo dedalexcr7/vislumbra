@@ -7,7 +7,7 @@ import pytest
 
 from vislumbra import color
 from vislumbra.color import Ajuste, AjusteCanal
-from vislumbra.estado import SEGUNDOS_CONFIRMACION, Estado
+from vislumbra.estado import SEGUNDOS_CONFIRMACION, Estado, PestanaApagada
 from vislumbra.perfiles import NORMAL, Configuracion, ErrorPerfil, Perfil, PerfilNoEncontrado
 
 
@@ -790,3 +790,29 @@ def test_la_casilla_de_actualizaciones_se_hereda_se_cambia_y_se_persiste():
     assert est.conf_persistible().actualizaciones_al_abrir is True
     with pytest.raises(TypeError):
         est.poner_actualizaciones_al_abrir("si")
+
+
+# --- Pantallas apagadas (fase 9) --------------------------------------------------------------------------------------------------
+def test_con_un_monitor_y_ninguno_apagado_no_hay_pestanas():
+    est = Estado(configuracion(), [Mon(1, "m-1", True)])
+    assert not est.hay_pestanas
+    est.actualizar_apagadas([PestanaApagada("m-2", "LG HD")])
+    assert est.hay_pestanas  # hay que poder volver a encender el apagado
+
+
+def test_las_pestanas_llevan_la_clave_de_su_monitor():
+    est = Estado(configuracion(), [Mon(1, "m-1"), Mon(2, "m-2", True)])
+    assert [p.clave for p in est.pestanas()] == ["m-1", "m-2"] and est.hay_pestanas
+
+
+def test_un_apagado_no_cuenta_como_monitor_y_conserva_su_perfil_fijo():
+    conf = configuracion()
+    est = Estado(conf, [Mon(1, "m-1"), Mon(2, "m-2", True), Mon(3, "m-3")])
+    est.fijar_monitor(3, "Código")
+    est.actualizar_monitores([Mon(1, "m-1"), Mon(2, "m-2", True)])  # el 3 se apaga
+    est.actualizar_apagadas([PestanaApagada("m-3", "LG HD")])
+    assert len(est.monitores) == 2 and [a.clave for a in est.apagadas] == ["m-3"]
+    assert est.asignacion("m-3") == "Código"  # lo fijado sigue guardado
+    est.actualizar_monitores([Mon(1, "m-1"), Mon(2, "m-2", True), Mon(3, "m-3")])  # vuelve
+    est.actualizar_apagadas([])
+    assert est.perfil_de_monitor(3).nombre == "Código" and not est.apagadas
