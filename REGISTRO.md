@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-29 · publicación (1.3.0)
+- **Hecho:** release **v1.3.0** con `Vislumbra-1.3.0-windows-x64.zip` (30,0 MB; SHA-256 `7e2c6695…64f4`, completo en las notas), etiqueta `v1.3.0` en `4c656c6`. Lleva: apagar y encender pantallas con casillas, nombres y lugares fijos con «Renombrar…», atajo de apagado múltiple y casilla «Solo principal», menú Inicio, sin parpadeos al restaurar, nombre «Vislumbra» del `.exe` y el arreglo de la rampa neutra al volver un monitor apagado.
+- **Verificado por ejecución:** `pytest -q` 1247 en verde y 6 saltadas; compilación con Python 3.12.10; `probar_exe.py` en verde; zip aceptado por `paquete.verificar_zip` y extraído en una carpeta con tildes (`--version` 1.3.0); sin rutas personales ni correos propios dentro del zip (las coincidencias son de la biblioteca estándar de Python y la URL pública del repositorio). El autor probó el `.exe` de `dist` (casillas, nombres, atajo, «Solo principal») y dijo que funciona bien.
+- **No verificado:** la actualización automática de la 1.2.x a la 1.3.0 de punta a punta; otros equipos, Windows 10, pantalla completa exclusiva; SmartScreen y antivirus; que el menú Inicio la encuentre con la tecla Windows (no se dijo); que el arreglo de la rampa sea la única causa de «Normal» con un preset.
+- **Siguiente:** probar «Actualizar ahora» desde una 1.2.x; atajo/pantallas en un juego; hacer elegible la nueva principal (hoy: la de menor número).
+
 ## 2026-11-29 · creación (fase 9: apagar y encender pantallas con casillas; sin probar en pantalla real)
 - **Hecho (3 commits):** `vislumbra/pantallas.py` (`SetDisplayConfig` sin guardar en Windows; nunca la última pantalla; valida antes de aplicar; `pantallas.json` en `%APPDATA%\Vislumbra` solo mientras haya algo apagado; plan B «extender»); casilla de encendido **abajo a la derecha** de cada pestaña de monitor (decidido por el autor) y pestaña atenuada «apagado» para los apagados; `App.poner_pantalla` (instantáneo, sin confirmación; restaura antes la rampa de ese monitor); reconexión al cerrar, al abrir, con la emergencia (Ctrl+Alt+0), con `--reset` (con la app abierta y sin ella). Perfiles fijos y programas por monitor se conservan mientras está apagado.
 - **Apagar la principal:** Windows la rechazaba (error 87); ahora se recolocan las demás y una pasa a ser la principal. **Validado contra Windows real** para las 3 pantallas del autor, **sin aplicar**.
