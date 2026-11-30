@@ -14,6 +14,8 @@ import tkinter as tk
 from collections.abc import Callable, Sequence
 from tkinter import font as tkfont
 
+from . import dibujo
+
 # --- Tema (CSS de la maqueta) ----------------------------------------------------------------------
 FONDO_VENTANA = "#1d1d1a"
 CABECERA = "#191916"
@@ -115,6 +117,24 @@ def _puntos_redondeados(x0: float, y0: float, x1: float, y1: float, r: float, n:
             a = math.radians(a0 + 90 * k / n)
             pts += [cx + r * math.cos(a), cy + r * math.sin(a)]
     return pts
+
+
+def recortar_por_abajo(pts: Sequence[float], y_corte: float) -> list[float]:
+    """Parte de un polígono convexo (lista plana x, y, x, y…) que queda por debajo de ``y_corte`` (y crece hacia abajo).
+
+    Sutherland–Hodgman con un solo semiplano: sirve para la barra de color del borde inferior de una tarjeta
+    redondeada, que así sigue la curva de las esquinas en lugar de sobresalir de ellas.
+    """
+    puntos = list(zip(pts[0::2], pts[1::2]))
+    salida: list[tuple[float, float]] = []
+    for (x0, y0), (x1, y1) in zip(puntos, puntos[1:] + puntos[:1]):
+        dentro0, dentro1 = y0 >= y_corte, y1 >= y_corte
+        if dentro0:
+            salida.append((x0, y0))
+        if dentro0 != dentro1:
+            t = (y_corte - y0) / (y1 - y0)
+            salida.append((x0 + (x1 - x0) * t, y_corte))
+    return [v for p in salida for v in p]
 
 
 def rect_redondeado(c: tk.Canvas, x0: float, y0: float, x1: float, y1: float, r: float, outline: str | None = None, **kw) -> int:
@@ -342,11 +362,13 @@ class ItemLateral(tk.Canvas):
 class Casilla(tk.Canvas):
     """Casilla con texto, ligada a una ``BooleanVar``. Al pulsar cambia la variable y llama al comando (como ``tk.Checkbutton``)."""
 
-    def __init__(self, master, texto: str, variable: tk.BooleanVar, comando: Callable[[], None] | None = None, tam: int = 13):
+    def __init__(self, master, texto: str, variable: tk.BooleanVar, comando: Callable[[], None] | None = None, tam: int = 13, alto: int = 24):
         super().__init__(master, cursor="hand2", takefocus=False, **_lienzo(master))
         self._texto, self._var, self._comando, self._estado = texto, variable, comando, "normal"
+        self._alto = max(16, alto)  # en px de la maqueta; 16 = justo la caja (no tapa lo que tenga encima)
+        self._imagenes: dict[tuple, tk.PhotoImage] = {}  # el PhotoImage es de esta ventana: lo guarda el widget; el PNG, la caché de dibujo
         self._fuente = tkfont.Font(root=master, font=fuente(tam))
-        super().configure(width=px(24) + self._fuente.measure(texto) + px(2), height=px(24))
+        super().configure(width=px(24) + self._fuente.measure(texto) + px(2), height=px(self._alto))
         variable.trace_add("write", lambda *a: self._dibujar())
         self.bind("<ButtonRelease-1>", self._pulsar)
         self.bind("<Configure>", lambda e: self._dibujar())
@@ -381,21 +403,20 @@ class Casilla(tk.Canvas):
 
     def _dibujar(self) -> None:
         self.delete("all")
-        h = px(24)
+        h = px(self._alto)
         base = self.cget("bg")
         apagada = self._estado == "disabled"
         marcada = bool(self._var.get())
-        y0 = (h - px(16)) / 2
+        lado = px(16)  # la caja es un cuadrado exacto: ancho = alto
         relleno = ACENTO if marcada else CASILLA_VACIA
         borde = relleno if marcada else CASILLA_BORDE
         if apagada:
             relleno, borde = mezclar(base, relleno, 0.45), mezclar(base, borde, 0.45)
-        rect_redondeado(self, 0.5, y0 + 0.5, px(16) - 0.5, y0 + px(16) - 0.5, px(3), fill=relleno, outline=borde)
-        if marcada:
-            self.create_line(
-                px(3.5), y0 + px(8.5), px(6.5), y0 + px(11.5), px(12.5), y0 + px(4.5),
-                fill=TEXTO_OSCURO, width=max(2, px(2)), capstyle="round", joinstyle="round",
-            )
+        clave = (lado, marcada, relleno, borde, TEXTO_OSCURO)
+        imagen = self._imagenes.get(clave)
+        if imagen is None:
+            imagen = self._imagenes[clave] = tk.PhotoImage(master=self, data=dibujo.a_base64(dibujo.casilla(*clave)))
+        self.create_image(0, (h - lado) // 2, image=imagen, anchor="nw")
         self.create_text(px(24), h / 2, text=self._texto, fill=mezclar(base, TEXTO, 0.45) if apagada else TEXTO, font=self._fuente, anchor="w")
 
 
@@ -429,9 +450,9 @@ class Tarjeta(tk.Frame):
         c.delete("all")
         w, h = c.winfo_width(), c.winfo_height()
         rect_redondeado(c, 0.5, 0.5, w - 0.5, h - 0.5, px(self.radio), fill=self.fondo, outline=self.borde)
-        if self.inset:
-            y = h - 1 - px(1.5)
-            c.create_line(px(self.radio) * 0.7, y, w - px(self.radio) * 0.7, y, fill=self.inset, width=px(3))
+        if self.inset:  # barra inferior: el propio borde engrosado, con la curva de las esquinas
+            contorno = _puntos_redondeados(0.5, 0.5, w - 0.5, h - 0.5, px(self.radio), 12)
+            c.create_polygon(recortar_por_abajo(contorno, h - 0.5 - px(3)), fill=self.inset, outline="")
 
 
 # --- Texto con dos estilos ----------------------------------------------------------------------------

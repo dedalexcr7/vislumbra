@@ -171,16 +171,21 @@ def test_dibujar_no_falla_con_ningun_valor(raiz):
         d.destroy()
 
 
+def trazos(g):
+    """Colores de las curvas que lleva la imagen del gráfico (el gráfico es una imagen de Pillow, no líneas de Tk)."""
+    return [c for c, _ in g._clave[2]]
+
+
 def test_grafico_dibuja_una_curva_o_tres(raiz):
     g = GraficoCurva(raiz)
-    base = len(g.find_all())
+    assert len(g.find_all()) == 1 and g.type(g.find_all()[0]) == "image"
     g.dibujar(IDENTIDAD)
-    assert len(g.find_all()) == base + 1  # una sola línea: los canales son iguales
+    assert len(trazos(g)) == 1  # una sola línea: los canales son iguales
     desigual = color.construir_rampa_segura(color.Ajuste(r=color.AjusteCanal(gamma=1.5)))
     g.dibujar(desigual)
-    assert len(g.find_all()) == base + 3
+    assert trazos(g) == [widgets.CANAL[c] for c in "rgb"]
     g.dibujar(None)
-    assert len(g.find_all()) == base
+    assert trazos(g) == [] and len(g.find_all()) == 1
     g.destroy()
 
 
@@ -541,8 +546,7 @@ def test_la_temperatura_lleva_degradado_y_las_demas_pistas_no(montaje):
 def test_la_curva_es_azul_cuando_los_canales_son_iguales(ventana):
     g = GraficoCurva(ventana)
     g.dibujar(IDENTIDAD)
-    lineas = [g.itemcget(i, "fill") for i in g.find_all() if g.type(i) == "line"]
-    assert widgets.CANAL["b"] in lineas
+    assert trazos(g) == [widgets.CANAL["b"]]
     g.destroy()
 
 
@@ -1208,3 +1212,33 @@ def test_cerrar_ajustes_pone_al_dia_el_panel(montaje):
     p.abrir_dialogo_ajustes = lambda *a, **kw: estado.poner_apagado_multiple(True)  # el usuario la activa en Avanzado
     p.abrir_ajustes()
     assert visible(p.chk_multiple)
+
+
+@pytest.mark.parametrize("escala", [1.0, 1.25, 1.5, 2.0])
+def test_la_casilla_de_la_pestana_no_tapa_el_titulo(montaje, escala):
+    """Antes la casilla (24 px de alto) tapaba por abajo el final de «Monitor 2 · principal»."""
+    antes = widgets._ESCALA
+    widgets._ESCALA = escala
+    try:
+        p, estado, _, _ = montaje
+        p._estructura_pestanas = ()  # fuerza a crear las pestañas con esta escala
+        p.refrescar()
+        p.raiz.update_idletasks()
+        for marco in pestanas(p):
+            titulo, subtitulo = [w for w in marco.winfo_children() if isinstance(w, tk.Label)]
+            casilla = [w for w in marco.winfo_children() if isinstance(w, widgets.Casilla)][0]
+            # La ventana está oculta (sin geometría real): la casilla va abajo a la derecha y la tarjeta mide título + subtítulo,
+            # así que la casilla solo queda bajo el título si no es más alta que la línea del subtítulo.
+            assert casilla.winfo_reqheight() <= subtitulo.winfo_reqheight(), (escala, casilla.winfo_reqheight(), subtitulo.winfo_reqheight())
+    finally:
+        widgets._ESCALA = antes
+
+
+def test_el_grafico_solo_se_repinta_si_cambia_la_forma(montaje):
+    p, estado, _, _ = montaje
+    g = p.grafico
+    img = g._imagen
+    p.refrescar()
+    assert g._imagen is img  # misma forma: ni redibuja ni crea otra imagen
+    p.deslizadores["brillo"]._pedir(5.0)
+    assert g._imagen is not img

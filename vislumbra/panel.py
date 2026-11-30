@@ -16,7 +16,7 @@ from collections.abc import Callable, Sequence
 from tkinter import font as tkfont
 from typing import Protocol
 
-from . import __version__, actualizaciones, color, dialogos, escala, procesos, sistema
+from . import __version__, actualizaciones, color, dialogos, dibujo, escala, procesos, sistema
 from .estado import Estado
 from .perfiles import ErrorPerfil
 from .widgets import (  # noqa: F401  (AVISO, PELIGRO y TEXTO_SUAVE los importa app.py)
@@ -30,6 +30,7 @@ IDENTIDAD = color.rampa_identidad()
 ICONOS = Path(__file__).resolve().parents[1] / "assets" / "iconos"  # los mismos que la bandeja (en el .exe, bajo _internal)
 LIMITE_WINDOWS = 50.0  # % de desviación de la identidad que Windows tolera (deducido en el test de la fase 1)
 SHIFT = 0x0001
+DIAGONAL_CURVA = "#4a4940"  # la diagonal neutra del gráfico
 
 
 # --- Funciones puras (se prueban sin Tk) -------------------------------------------------------
@@ -279,7 +280,10 @@ class Deslizador(tk.Frame):
 
 # --- Gráfico de la curva --------------------------------------------------------------------------------------------
 class GraficoCurva(tk.Canvas):
-    """Curva de entrada → salida del perfil editado (azul si los tres canales son iguales; R, G y B si no)."""
+    """Curva de entrada → salida del perfil editado (azul si los tres canales son iguales; R, G y B si no).
+
+    Se dibuja con Pillow (suavizada, con todos sus puntos) y solo se vuelve a dibujar si la forma cambia.
+    """
 
     LADO = 130
 
@@ -287,27 +291,28 @@ class GraficoCurva(tk.Canvas):
         n = px(self.LADO)
         super().__init__(master, width=n, height=n, bg=master.cget("bg"), highlightthickness=0, bd=0)
         self._rampa: Sequence[int] | None = None
+        self._clave: tuple | None = None
+        self._imagen: tk.PhotoImage | None = None
         self.dibujar(None)
 
     def dibujar(self, rampa: Sequence[int] | None) -> None:
         self._rampa = rampa
-        self.delete("all")
         n, pad = px(self.LADO), px(4)
-        rect_redondeado(self, 0.5, 0.5, n - 0.5, n - 0.5, px(8), fill=CAMPO, outline=BORDE_VENTANA)
         lado = n - 2 * pad
-        self.create_line(pad, n - pad, n - pad, pad, fill="#4a4940", width=px(2), dash=(px(6), px(5)))  # la diagonal neutra
-        if rampa is None:
+        curvas: list[tuple[str, list[tuple[float, float]]]] = []
+        if rampa is not None:
+            if canales_iguales(rampa):
+                curvas.append((CANAL["b"], puntos_curva(rampa, lado, lado, 0, color.PUNTOS)))
+            else:
+                curvas += [(CANAL[letra], puntos_curva(rampa, lado, lado, i, color.PUNTOS)) for i, letra in enumerate("rgb")]
+        clave = (n, pad, dibujo.trazos_de(curvas), CAMPO, BORDE_VENTANA, px(2), px(8))
+        if clave == self._clave:  # misma forma y tamaño: no se repinta
             return
-
-        def trazo(canal: int, col: str) -> None:
-            pts = [v for x, y in puntos_curva(rampa, lado, lado, canal) for v in (x + pad, y + pad)]
-            self.create_line(*pts, fill=col, width=px(2), joinstyle="round", smooth=True)
-
-        if canales_iguales(rampa):
-            trazo(0, CANAL["b"])
-        else:
-            for i, letra in enumerate("rgb"):
-                trazo(i, CANAL[letra])
+        self._clave = clave
+        png = dibujo.curva(n, pad, clave[2], CAMPO, BORDE_VENTANA, DIAGONAL_CURVA, px(2), px(8))
+        self._imagen = tk.PhotoImage(master=self, data=dibujo.a_base64(png))
+        self.delete("all")
+        self.create_image(0, 0, image=self._imagen, anchor="nw")
 
 
 # --- Etiqueta del perfil activo --------------------------------------------------------------------------------------
@@ -891,7 +896,7 @@ class Panel:
             lbl.bind("<Button-3>", lambda ev, c=clave: self._menu_monitor(ev, c))
             etiquetas.append(lbl)
         var = tk.BooleanVar(master=self.raiz, value=encendida)
-        casilla = Casilla(marco, "", var, lambda c=clave, v=var: self._cambiar_pantalla(c, v))
+        casilla = Casilla(marco, "", var, lambda c=clave, v=var: self._cambiar_pantalla(c, v), alto=16)  # alto = la caja: no tapa el título
         casilla.place(relx=1.0, rely=1.0, anchor="se")  # abajo a la derecha: no tapa el nombre del monitor
         self._pestanas[llave] = (marco, *etiquetas)
         self._casillas[llave] = (var, casilla)

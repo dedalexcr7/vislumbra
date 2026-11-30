@@ -233,3 +233,34 @@ def test_el_boton_minimizar_se_dibuja_sin_texto_y_responde(ventana):
     b.invocar()
     assert pulsado == [1]
     b.destroy()
+
+
+def test_la_barra_inferior_de_la_tarjeta_sigue_la_curva_de_las_esquinas():
+    pts = widgets._puntos_redondeados(0.5, 0.5, 199.5, 59.5, 10, 12)
+    barra = widgets.recortar_por_abajo(pts, 59.5 - 3)
+    ys = barra[1::2]
+    assert barra and min(ys) >= 56.5 - 1e-9 and max(ys) <= 59.5
+    # en el corte la barra es más estrecha que la tarjeta: no sobresale de las esquinas redondeadas
+    xs_corte = [x for x, y in zip(barra[0::2], ys) if abs(y - 56.5) < 1e-9]
+    assert xs_corte and min(xs_corte) > 0.5 and max(xs_corte) < 199.5
+    assert widgets.recortar_por_abajo(pts, 100) == []  # por debajo de todo: nada
+
+
+@pytest.mark.parametrize("escala", [1.0, 1.25, 1.5, 2.0])
+def test_la_casilla_dibuja_una_caja_cuadrada(ventana, escala):
+    antes = widgets._ESCALA
+    widgets._ESCALA = escala
+    try:
+        c = Casilla(ventana, "Vincular", tk.BooleanVar(master=ventana, value=True))
+        c.update_idletasks()
+        imagen = c._imagenes[next(iter(c._imagenes))]
+        assert imagen.width() == imagen.height() == widgets.px(16)
+        c.destroy()
+    finally:
+        widgets._ESCALA = antes
+
+
+def test_la_casilla_compacta_no_pasa_de_la_altura_de_la_caja(ventana):
+    c = Casilla(ventana, "", tk.BooleanVar(master=ventana, value=True), alto=16)
+    assert int(c.cget("height")) == widgets.px(16)
+    c.destroy()

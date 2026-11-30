@@ -4,7 +4,7 @@
 No toca la gamma: el controlador es falso y no hay aplicador ni bandeja. La ventana aparece
 unos segundos en la pantalla; no hay que tocarla ni taparla.
 
-Uso: python herramientas/captura_panel.py [salida.png] [--monitores N] [--normal]
+Uso: python herramientas/captura_panel.py [salida.png] [--monitores N] [--normal] [--escala 100|125|150|200]
 """
 
 from __future__ import annotations
@@ -76,9 +76,12 @@ def main() -> int:
     ap.add_argument("salida", nargs="?", default="captura-panel.png", type=Path)
     ap.add_argument("--monitores", type=int, default=3, choices=(1, 2, 3))
     ap.add_argument("--normal", action="store_true", help="con «Normal» activo (nada fijo)")
+    ap.add_argument("--escala", type=int, default=0, help="fuerza la escala en %% (por defecto, la de Windows)")
     a = ap.parse_args()
     sistema.activar_dpi()
     raiz = tk.Tk()
+    if a.escala:
+        raiz.tk.call("tk", "scaling", 96 * a.escala / 100 / 72)  # 1 pulgada = 72 puntos
     panel = montar(raiz, a.monitores, a.normal)
     panel.mostrar()
     w, h = capturar(raiz, a.salida)
