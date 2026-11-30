@@ -896,3 +896,107 @@ def test_el_resumen_y_los_programas_usan_los_nombres_propios():
     assert est.resumen() == "«Normal» en los monitores 1 y 2 · «Código» en el 3"  # sin nombres propios, como siempre
     est.renombrar_monitor("m-3", "TV")
     assert est.resumen() == "«Normal» en los monitores 1 y 2 · «Código» en TV"
+
+
+# --- Edición opcional y arranque en «Normal» (fase 10, etapa 4) --------------------------------------------------
+def test_el_perfil_activo_arranca_en_normal_aunque_se_guardara_otro():
+    conf = configuracion()
+    conf.perfil_activo = "Oscuro"
+    est = Estado(conf, MONS)
+    assert est.activo == NORMAL and est.perfil_editado().es_normal
+
+
+def test_los_monitores_fijos_aplican_el_suyo_al_arrancar():
+    conf = configuracion()
+    conf.perfil_activo = "Oscuro"
+    conf.monitores = {"m-3": "Código"}
+    est = Estado(conf, MONS)
+    assert est.activo == NORMAL
+    assert est.perfil_de_monitor(1).es_normal and est.perfil_de_monitor(3).nombre == "Código"
+
+
+def test_normal_no_se_puede_editar_y_no_se_edita_al_arrancar(e):
+    assert e.editando is None and e.puede_editar() is False and e.editar() is False and e.editando is None
+
+
+def test_nuevo_perfil_empieza_neutro_sin_guardar_y_en_edicion(e):
+    nombre = e.nuevo_perfil()
+    assert nombre == "Perfil 1" and e.editando == "perfil 1" and e.activo == "Perfil 1"
+    assert e.perfil_editado().ajuste == Ajuste() and e.sin_guardar("Perfil 1")
+    assert not e.conf.existe("Perfil 1")  # hasta pulsar Guardar no está en lo guardado
+    assert e.puede_editar() is False  # ya se está editando
+
+
+def test_editar_un_perfil_propio_y_guardarlo_sale_de_la_edicion():
+    est = con_oscuro_activo()
+    assert est.puede_editar() is True and est.editar() is True and est.editando == "oscuro"
+    assert est.editar() is False  # ya editando
+    est.mover("gamma", 2.0)
+    assert est.sin_guardar("Oscuro")
+    est.guardar()
+    assert est.editando is None and not est.sin_guardar() and est.puede_editar() is True
+
+
+def test_descartar_sale_de_la_edicion_y_un_perfil_nuevo_desaparece():
+    est = Estado(configuracion(), MONS)
+    est.nuevo_perfil()
+    est.descartar()
+    assert est.editando is None and est.activo == NORMAL and "Perfil 1" not in est.nombres()
+    est2 = con_oscuro_activo()
+    est2.editar()
+    est2.mover("gamma", 2.0)
+    est2.descartar()
+    assert est2.editando is None and est2.perfil_editado().ajuste == Ajuste.uniforme(0.0, 7.5, 1.7)
+
+
+def test_cambiar_de_perfil_monitor_o_asignacion_termina_la_edicion_y_conserva_lo_pendiente():
+    est = con_oscuro_activo()
+    est.editar()
+    est.mover("gamma", 2.0)
+    est.cambiar_activo("Código")
+    assert est.editando is None and est.sin_guardar("Oscuro")  # lo pendiente no se pierde
+    est.cambiar_activo("Oscuro")
+    assert est.editando is None  # volver no reanuda la edición sola
+    est.editar()
+    est.mirar(3)
+    assert est.editando == "oscuro"  # otro monitor que usa el mismo perfil: la edición sigue
+    est.fijar_monitor(3, "Código")
+    assert est.editando is None  # el monitor mirado pasa a otro perfil
+    est2 = con_oscuro_activo()
+    est2.editar()
+    est2.fijar_monitor(2, "Código")  # el monitor mirado es el principal (2)
+    assert est2.editando is None
+
+
+def test_renombrar_no_saca_de_la_edicion_y_borrar_si():
+    est = con_oscuro_activo()
+    est.editar()
+    est.renombrar("Noche")
+    assert est.editando == "noche"
+    est.borrar()
+    assert est.editando is None and est.perfil_editado().es_normal
+
+
+def test_el_cambio_automatico_por_programa_se_aplaza_mientras_se_edita_y_avisa():
+    conf = configuracion()
+    est = Estado(conf, MONS)
+    est.asociar_programa("juego.exe", "Código")
+    est.cambiar_activo("Oscuro")
+    est.editar()
+    assert est.aplicar_programas(["juego.exe"], {}) is False
+    assert est.activo == "Oscuro" and est.aviso_aplazado is True and not est.automatico
+    est.terminar_edicion()  # al terminar, el siguiente recuento lo aplica
+    assert est.aplicar_programas(["juego.exe"], {}) is True
+    assert est.activo == "Código" and est.aviso_aplazado is False
+
+
+def test_sin_cambio_pendiente_no_hay_aviso_aunque_se_edite():
+    est = con_oscuro_activo()
+    est.editar()
+    assert est.aplicar_programas([], {}) is False and est.aviso_aplazado is False
+
+
+def test_normal_queda_siempre_neutro_aunque_se_intente_editar(e):
+    assert e.editar() is False and e.vincular(False) is False and e.restablecer() is False
+    assert e.perfil_editado().es_normal and e.perfil_editado().ajuste == Ajuste()
+    assert all(r is None for r in e.rampas().values())  # nada llega a ninguna rampa

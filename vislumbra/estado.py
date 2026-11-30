@@ -87,7 +87,9 @@ class Estado:
         self.apagadas: list[PestanaApagada] = []  # monitores apagados por Vislumbra (fase 9)
         self._visibles: dict[str, dict] = {k: dict(v) for k, v in conf.monitores_visibles.items()}  # clave -> {numero, nombre}
         self._numerar_visibles()
-        self.activo: str = conf.perfil_activo
+        # Arranque (fase 10): el perfil activo empieza siempre en «Normal»; los monitores con perfil fijo aplican el suyo.
+        # Lo que se guardó como activo no se restaura (``conf.perfil_activo`` solo se escribe).
+        self.activo: str = NORMAL
         self._fijos: dict[str, str | None] = dict(conf.monitores)
         self.programas: list[Asociacion] = list(conf.programas)  # programa -> perfil que se activa solo
         self._auto: _Automatico | None = None
@@ -99,6 +101,8 @@ class Estado:
         self.programa_global: str | None = None  # el programa que cambió el perfil activo, si lo hay
         self._trabajo: dict[str, Perfil] = {}  # copias con cambios sin guardar, por nombre
         self._nuevos: list[str] = []  # claves de perfiles creados y aún sin guardar (en orden)
+        self._editando: str | None = None  # clave del perfil en edición (fase 10); ver la propiedad ``editando``
+        self.aviso_aplazado = False  # un programa asociado pidió cambiar el perfil mientras se editaba
         self.mirado: int = self._monitor_inicial()
         self.canal = "r"
         self.activo_on = True
@@ -210,6 +214,52 @@ class Estado:
             return self._perfil(self._sobre[clave][1])
         fijo = self.asignacion(clave)
         return self._perfil(fijo if fijo is not None else self.activo)
+
+    # -- edición opcional (fase 10) ------------------------------------------------------------------
+    @property
+    def editando(self) -> str | None:
+        """Clave del perfil que se está editando, o ``None``. **«Normal» nunca se edita.**
+
+        La edición es del perfil que usa el monitor mirado: si deja de serlo (se cambia de perfil, de monitor o de
+        asignación, o el perfil desaparece), la edición termina sola. Los cambios sin guardar se conservan y se
+        preguntan al salir, como siempre.
+        """
+        if self._editando is not None:
+            try:
+                actual = self.perfil_editado()
+            except StopIteration:  # sin monitores
+                actual = None
+            if actual is None or actual.es_normal or _clave(actual.nombre) != self._editando or not self._existe(actual.nombre):
+                self._editando = None
+        return self._editando
+
+    def puede_editar(self) -> bool:
+        """«Editar» está disponible si el perfil del monitor mirado es uno propio (no «Normal») y no se edita ya."""
+        try:
+            p = self.perfil_editado()
+        except StopIteration:
+            return False
+        return not p.es_normal and self.editando is None
+
+    def nuevo_perfil(self) -> str:
+        """«Nuevo perfil»: crea «Perfil N» con valores neutros, sin guardar, lo asigna al monitor mirado y empieza a editarlo."""
+        creado = self._nombre_libre()
+        self._nuevos.append(_clave(creado))
+        self._trabajo[_clave(creado)] = Perfil(creado, Ajuste())
+        self._reasignar_editado(creado)
+        self._editando = _clave(creado)
+        return creado
+
+    def editar(self) -> bool:
+        """«Editar»: empieza a editar el perfil propio del monitor mirado. ``False`` si no se puede (Normal o ya editando)."""
+        if not self.puede_editar():
+            return False
+        self._editando = _clave(self.perfil_editado().nombre)
+        return True
+
+    def terminar_edicion(self) -> None:
+        """Sale de la edición **sin tocar** los cambios sin guardar (siguen en la lista de pendientes)."""
+        self._editando = None
 
     def perfil_editado(self) -> Perfil:
         return self.perfil_de_monitor(self.mirado)
@@ -466,6 +516,13 @@ class Estado:
                     sobre[clave] = (exe, nombre)
             else:
                 global_nombre, global_exe = nombre, exe
+        if self.editando is not None:  # editando: el cambio automático espera a que se termine (se recalcula en el siguiente aviso)
+            cambia_global = (global_nombre is None) != (self._auto is None) or (
+                global_nombre is not None and self._auto is not None and _clave(self._auto.aplicado) != _clave(global_nombre))
+            if sobre != self._sobre or cambia_global:
+                self.aviso_aplazado = True
+            return False
+        self.aviso_aplazado = False
         antes = (dict(self._sobre), self.activo)
         self._sobre = sobre
         self.set_automatico(global_nombre)
@@ -661,6 +718,7 @@ class Estado:
             self._nuevos.remove(k)
         if self.pendiente is not None and self.pendiente.clave == k:
             self.pendiente = None
+        self._editando = None  # guardado: la zona de edición vuelve a quedar en gris
         return p.nombre
 
     def guardar_todos(self) -> list[str]:
@@ -708,6 +766,8 @@ class Estado:
             self._trabajo[nueva] = replace(trabajo or p, nombre=limpio)
         if self.pendiente is not None and self.pendiente.clave == vieja:
             self.pendiente = replace(self.pendiente, clave=nueva)
+        if self._editando == vieja:
+            self._editando = nueva  # renombrar no saca de la edición
         self._sustituir_referencias(p.nombre, limpio)
         return limpio
 
@@ -737,6 +797,7 @@ class Estado:
             self._sustituir_referencias(p.nombre, None)
         if self.pendiente is not None and self.pendiente.clave == k:
             self.pendiente = None
+        self._editando = None
 
     def descartar_todo(self) -> None:
         self._trabajo.clear()
@@ -744,6 +805,7 @@ class Estado:
             self._sustituir_referencias(k, None)
         self._nuevos.clear()
         self.pendiente = None
+        self._editando = None
 
     # -- A/B, activo y salida ----------------------------------------------------------------------
     def alternar_ab(self) -> bool:

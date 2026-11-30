@@ -225,6 +225,7 @@ class Entorno:
         self.descarga_falla: Exception | None = None
         self.lanzamiento_falla: OSError | None = None
         self.inicio_falla = 0  # cuántas sesiones nuevas fallan al iniciar
+        self.activo_inicial = "Oscuro"  # la app arranca en «Normal» (fase 10): casi todas las pruebas parten de «Oscuro», puesto tras iniciar; ``None`` = sin tocar
         self.energias: list[EnergiaFalsa] = []
 
     def listar(self):
@@ -311,6 +312,17 @@ class Entorno:
             comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
             instalacion=self.instalacion, descargar_paquete=self.descargar, extraer_paquete=self.extraer, lanzador_ayudante=self.lanzar_ayudante,
         )
+        iniciar_real = a.iniciar
+
+        def iniciar(*args, **kw):
+            ok = iniciar_real(*args, **kw)
+            if ok and self.activo_inicial and a.estado.activo != self.activo_inicial:
+                a.estado.cambiar_activo(self.activo_inicial)
+                a.panel.refrescar()
+                a.rampas_cambiaron()
+            return ok
+
+        a.iniciar = iniciar
         self.apps.append(a)
         return a
 
@@ -359,17 +371,33 @@ RAMPA_OSCURO = color.construir_rampa_segura(Ajuste.uniforme(0.0, 7.5, 1.7))
 
 
 # --- Arranque ------------------------------------------------------------------------------------------------------
-def test_al_arrancar_aplica_lo_guardado_y_muestra_el_panel(entorno):
+def test_al_arrancar_el_activo_es_normal_aunque_se_guardara_otro_y_se_muestra_el_panel(entorno):
+    entorno.activo_inicial = None  # lo que se guardó («Oscuro») NO se restaura: se arranca en «Normal»
     a = entorno.nueva()
     assert a.iniciar() is True
     assert entorno.sesion.iniciada
-    assert esperar(lambda: all(entorno.sesion.pantalla[n] == RAMPA_OSCURO for n in (1, 2, 3)))
-    assert a.estado.activo == "Oscuro" and a.panel.visible and a.aplicador.vivo
-    assert hasattr(a.raiz, "winfo_exists") and a.panel.var_activo.get() == "Oscuro"
+    assert esperar(lambda: all(entorno.sesion.pantalla[n] == IDENTIDAD for n in (1, 2, 3)))
+    assert a.estado.activo == "Normal" and a.panel.visible and a.aplicador.vivo
+    assert hasattr(a.raiz, "winfo_exists") and a.panel.var_activo.get() == "Normal"
+
+
+def test_al_arrancar_los_monitores_con_perfil_fijo_aplican_el_suyo(ventana, tmp_path):
+    conf = configuracion()
+    conf.monitores = {"clave-3": "Código"}
+    e = Entorno(ventana, tmp_path, conf=conf)
+    e.activo_inicial = None
+    try:
+        a = e.nueva()
+        assert a.iniciar() is True
+        assert esperar(lambda: e.sesion.pantalla[3] == RAMPA_CODIGO)
+        assert e.sesion.pantalla[1] == IDENTIDAD and e.sesion.pantalla[2] == IDENTIDAD and a.estado.activo == "Normal"
+    finally:
+        e.cerrar()
 
 
 def test_sin_configuracion_todo_empieza_en_normal_y_no_se_escribe_nada(ventana, tmp_path):
     e = Entorno(ventana, tmp_path)
+    e.activo_inicial = None
     try:
         a = e.nueva()
         assert a.iniciar() is True
@@ -382,6 +410,7 @@ def test_sin_configuracion_todo_empieza_en_normal_y_no_se_escribe_nada(ventana, 
 
 def test_una_configuracion_danada_se_aparta_y_se_avisa(ventana, tmp_path):
     e = Entorno(ventana, tmp_path)
+    e.activo_inicial = None
     e.ruta_config.write_text("esto no es json", encoding="utf-8")
     try:
         a = e.nueva()
