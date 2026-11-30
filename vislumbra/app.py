@@ -127,6 +127,8 @@ class App:
         self._monitores_prog = programas.SeguimientoMonitores()
         self._vigilados_ventana: frozenset[str] = frozenset()
         self._seguimiento = programas.SeguimientoProgramas()
+        self._ultimos_procesos: tuple[frozenset[str], dict[str, str]] = (frozenset(), {})  # para reaplicar al terminar una edición
+        self._aviso_aplazado_dado = False  # el aviso «se aplicará al terminar de editar» sale una vez por cambio
         self._vigilados: frozenset[str] = frozenset()
         self._exe_auto: str | None = None
         self._hilo_procesos: threading.Thread | None = None
@@ -309,6 +311,9 @@ class App:
                 except queue.Empty:
                     break
                 self._despachar(tarea)
+            e = self.estado
+            if e is not None and e.aviso_aplazado and e.editando is None:  # terminó la edición: se aplica lo que un programa pidió
+                self._procesos_cambiaron(*self._ultimos_procesos)
         finally:
             if self._corriendo:
                 self.raiz.after(INTERVALO_COLA_MS, self._procesar_cola)
@@ -995,11 +1000,18 @@ class App:
         """Hilo principal: un programa asociado se abrió, se cerró o cambió de monitor; se recalculan los perfiles."""
         e = self.estado
         abiertos = frozenset(abiertos) & e.exes_vigilados()
+        self._ultimos_procesos = (abiertos, dict(ventanas or {}))
         self._seguimiento.actualizar(abiertos)
         recordadas = self._monitores_prog.actualizar(abiertos, ventanas or {})
         activo_antes = e.activo
         cambio = e.aplicar_programas(self._seguimiento.orden, recordadas)
         self._exe_auto = e.programa_global
+        if e.aviso_aplazado:  # se está editando: el cambio espera (fase 10) y se avisa una vez
+            if not self._aviso_aplazado_dado:
+                self._aviso_aplazado_dado = True
+                self.panel.mensaje("Un programa asociado quiere cambiar el perfil: se aplicará al terminar de editar.", AVISO, 12)
+            return
+        self._aviso_aplazado_dado = False
         if not cambio:
             return
         self._refrescar_todo()  # sin persistir: lo que ponen los programas no es del usuario

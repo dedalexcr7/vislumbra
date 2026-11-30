@@ -881,6 +881,7 @@ def test_salir_restaura_la_pantalla_y_libera_todo(entorno):
 def test_salir_con_cambios_sin_guardar_pregunta(entorno):
     a = entorno.nueva()
     a.iniciar()
+    a.panel._editar()  # con la zona en gris los deslizadores no responden
     a.panel.deslizadores["gamma"]._pedir(2.0)
     a.panel.preguntar_guardar = lambda: None  # Cancelar
     a.salir()
@@ -1020,6 +1021,27 @@ def test_al_abrirse_el_programa_asociado_se_activa_su_perfil_y_al_cerrarse_vuelv
     assert a.estado.activo == "Oscuro" and a._exe_auto is None
     assert esperar(lambda: entorno.sesion.pantalla[1] == RAMPA_OSCURO)
     assert "vuelve el perfil «Oscuro»" in a.panel.lbl_aviso.cget("text")
+
+
+def test_un_programa_asociado_espera_mientras_se_edita_avisa_una_vez_y_se_aplica_al_terminar(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    con_juego(a)
+    entorno.procesos = frozenset({"juego.exe"})  # el hilo de procesos también lo ve abierto
+    a.estado.editar()
+    a.panel.refrescar()
+    assert a.estado.editando == "oscuro"
+    a._procesos_cambiaron(frozenset({"juego.exe"}))
+    assert a.estado.activo == "Oscuro" and not a.estado.automatico  # no cambió nada
+    assert "se aplicará al terminar de editar" in a.panel.lbl_aviso.cget("text")
+    a.panel.lbl_aviso.configure(text="")
+    a._procesos_cambiaron(frozenset({"juego.exe"}))
+    assert a.panel.lbl_aviso.cget("text") == ""  # el aviso no se repite
+    procesar(a, lambda: False, segundos=0.2)
+    assert a.estado.activo == "Oscuro"  # sigue esperando mientras se edita
+    a.estado.terminar_edicion()  # al salir de la edición, la cola lo reaplica sola (sin esperar a otro cambio de procesos)
+    assert procesar(a, lambda: a.estado.activo == "Código")
+    assert a._exe_auto == "juego.exe" and "Perfil automático: juego.exe" in a.panel.lbl_aviso.cget("text")
 
 
 def test_el_hilo_detecta_el_programa_solo(entorno):
@@ -1633,6 +1655,7 @@ def test_instalar_guarda_antes_lo_que_haya_pendiente(entorno):
 def test_si_hay_cambios_sin_guardar_y_se_cancela_no_se_actualiza(entorno):
     a = entorno.nueva()
     a.iniciar()
+    a.panel._editar()
     a.panel.deslizadores["gamma"]._pedir(2.0)  # un perfil con cambios sin guardar
     a.panel.preguntar_guardar = lambda: None  # «Cancelar»
     carpeta_nueva = a.preparar_actualizacion(resultado_con_paquete(), None, lambda: False)
