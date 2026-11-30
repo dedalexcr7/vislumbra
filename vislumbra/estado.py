@@ -23,7 +23,7 @@ from typing import Protocol
 from . import color, escala
 from .atajos import Atajos, Combinacion, ErrorAtajo
 from .color import Ajuste, ErrorColor, Rampa
-from .perfiles import MAX_NOMBRE_MONITOR, NORMAL, TAMANOS_INTERFAZ, Configuracion, ErrorPerfil, Perfil, PerfilNoEncontrado, _clave
+from .perfiles import MAX_NOMBRE_MONITOR, NORMAL, TAMANO_MAX, TAMANO_MIN, Configuracion, ErrorPerfil, Perfil, PerfilNoEncontrado, _clave
 from .programas import (
     ALCANCE_ACTIVO, ALCANCE_VENTANA, Asociacion, ErrorPrograma, clave_de_alcance, normalizar_alcance, normalizar_exe,
 )
@@ -366,7 +366,7 @@ class Estado:
 
     def poner_tamano_interfaz(self, porcentaje: int) -> None:
         """«Tamaño de la interfaz» de Ajustes (se guarda con ``persistir``; el panel lo aplica al cerrar Ajustes)."""
-        if isinstance(porcentaje, bool) or porcentaje not in TAMANOS_INTERFAZ:
+        if isinstance(porcentaje, bool) or not isinstance(porcentaje, int) or not TAMANO_MIN <= porcentaje <= TAMANO_MAX:
             raise ValueError(f"tamaño de interfaz no admitido: {porcentaje!r}.")
         self.tamano_interfaz = porcentaje
 

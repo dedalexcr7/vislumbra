@@ -47,6 +47,7 @@ CASILLA_VACIA = "#f0ede4"
 CASILLA_BORDE = "#8c8a7c"
 
 _ESCALA = 1.0
+_BASE = 1.0  # la escala que da Windows, sin el porcentaje de «Tamaño de la interfaz»
 
 
 def fijar_escala(raiz: tk.Misc, porcentaje: int = 100) -> float:
@@ -54,13 +55,18 @@ def fijar_escala(raiz: tk.Misc, porcentaje: int = 100) -> float:
 
     ``px()`` la aplica a todas las medidas.
     """
-    global _ESCALA
+    global _ESCALA, _BASE
     try:
         base = max(1.0, raiz.winfo_fpixels("1i") / 96.0)
     except tk.TclError:
         base = 1.0
+    _BASE = base
     _ESCALA = base * max(1, porcentaje) / 100.0
     return _ESCALA
+
+
+def escala_windows() -> float:
+    return _BASE
 
 
 def px(n: float) -> int:
@@ -360,6 +366,36 @@ class ItemLateral(tk.Canvas):
         if self.elegido:
             self.create_line(px(3), px(8), px(3), h - px(8), fill=ACENTO, width=px(3), capstyle="round")
         self.create_text(px(16), h / 2, text=self._texto, fill=TEXTO if (self.elegido or self._encima) else TEXTO_SUAVE, font=self._fuente, anchor="w")
+
+
+# --- Agarre de la esquina -------------------------------------------------------------------------------
+def porcentaje_arrastrado(pct0: int, ancho0: float, alto0: float, dx: float, dy: float, minimo: int, maximo: int, paso: int = 5) -> int:
+    """Porcentaje de «Tamaño de la interfaz» al arrastrar la esquina inferior derecha ``dx``, ``dy`` px desde el tamaño inicial.
+
+    El panel conserva sus proporciones: se toma la media de lo que crece el ancho y el alto, se redondea a múltiplos de
+    ``paso`` (menos reconstrucciones) y se limita a [minimo, maximo].
+    """
+    razon = ((ancho0 + dx) / max(1.0, ancho0) + (alto0 + dy) / max(1.0, alto0)) / 2
+    pct = int(round(pct0 * razon / paso)) * paso
+    return max(minimo, min(maximo, pct))
+
+
+class AgarreEsquina(tk.Canvas):
+    """Tres rayas en diagonal en la esquina inferior derecha de la ventana: se agarra para cambiar su tamaño (``Panel`` hace el resto)."""
+
+    LADO = 16
+
+    def __init__(self, master):
+        super().__init__(master, cursor="size_nw_se", takefocus=False, bg=FONDO_VENTANA, highlightthickness=0, bd=0)
+        self.reajustar()
+
+    def reajustar(self) -> None:
+        """Se llama al cambiar la escala: nuevo tamaño y nuevo dibujo."""
+        n = px(self.LADO)
+        self.configure(width=n, height=n)
+        self.delete("all")
+        for k in (4, 8, 12):  # rayas de la esquina, cada una más larga
+            self.create_line(n - px(k), n - px(2), n - px(2), n - px(k), fill=MARCA_NEUTRO, width=max(1, px(1.5)), capstyle="round")
 
 
 # --- Casilla --------------------------------------------------------------------------------------------

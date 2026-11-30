@@ -1244,14 +1244,20 @@ def test_el_grafico_solo_se_repinta_si_cambia_la_forma(montaje):
     assert g._imagen is not img
 
 
+@pytest.fixture
+def area_grande(monkeypatch):
+    """El área de trabajo de esta máquina no debe decidir las pruebas: una pantalla enorme (o una pequeña con ``monkeypatch`` propio)."""
+    monkeypatch.setattr(panel.sistema, "area_de_trabajo", lambda: (0, 0, 6000, 6000))
+
+
 # --- Tamaño de la interfaz: se reconstruye al cerrar Ajustes (fase 10, etapa 3) ---------------------------------------
-def test_aplicar_tamano_sin_cambios_no_hace_nada(montaje):
+def test_aplicar_tamano_sin_cambios_no_hace_nada(montaje, area_grande):
     p, estado, _, _ = montaje
     marco = p.marco
     assert p.aplicar_tamano() is False and p.marco is marco
 
 
-def test_aplicar_tamano_reconstruye_con_la_escala_nueva_y_conserva_el_estado(montaje):
+def test_aplicar_tamano_reconstruye_con_la_escala_nueva_y_conserva_el_estado(montaje, area_grande):
     p, estado, _, _ = montaje
     antes = widgets._ESCALA
     try:
@@ -1272,7 +1278,7 @@ def test_aplicar_tamano_reconstruye_con_la_escala_nueva_y_conserva_el_estado(mon
         widgets._ESCALA = antes
 
 
-def test_cerrar_ajustes_aplica_el_tamano(montaje):
+def test_cerrar_ajustes_aplica_el_tamano(montaje, area_grande):
     p, estado, _, _ = montaje
     antes = widgets._ESCALA
     try:
@@ -1282,3 +1288,91 @@ def test_cerrar_ajustes_aplica_el_tamano(montaje):
         assert p.marco is not marco and p._tamano_aplicado == 125
     finally:
         widgets._ESCALA = antes
+
+
+# --- Límite por pantalla y esquina agarrable ---------------------------------------------------------------------------
+def test_porcentaje_arrastrado_conserva_proporciones_y_se_limita():
+    f = widgets.porcentaje_arrastrado
+    assert f(100, 500, 800, 0, 0, 70, 300) == 100
+    assert f(100, 500, 800, 50, 80, 70, 300) == 110  # +10 % de ancho y de alto
+    assert f(100, 500, 800, 50, 0, 70, 300) == 105  # media entre +10 % y 0 %
+    assert f(100, 500, 800, -400, -700, 70, 300) == 70  # no baja del mínimo
+    assert f(100, 500, 800, 900, 1400, 70, 150) == 150  # ni pasa del tope
+    assert f(100, 500, 800, 13, 0, 70, 300, paso=1) == 101
+
+
+def test_el_limite_de_tamano_depende_del_alto_de_la_pantalla(montaje, monkeypatch):
+    p, estado, _, _ = montaje
+    monkeypatch.setattr(panel.sistema, "area_de_trabajo", lambda: (0, 0, 6000, 6000))
+    grande = p.limite_tamano()
+    assert grande > 100
+    monkeypatch.setattr(panel.sistema, "area_de_trabajo", lambda: (0, 0, 1920, 600))
+    assert p.limite_tamano() == 100  # nunca por debajo de 100: lo de Windows siempre se permite
+    por_unidad = p.raiz.winfo_reqheight() / (widgets.px(1000) / 1000)
+    monkeypatch.setattr(panel.sistema, "area_de_trabajo", lambda: (0, 0, 1920, int(por_unidad * widgets.escala_windows() * 1.4) + 8))
+    assert 130 <= p.limite_tamano() <= 140  # cabe 1,4 veces la escala de Windows
+
+
+def test_un_tamano_mayor_que_la_pantalla_se_recorta_y_se_guarda_recortado(montaje, monkeypatch):
+    p, estado, ctl, _ = montaje
+    antes = widgets._ESCALA
+    try:
+        monkeypatch.setattr(panel.sistema, "area_de_trabajo", lambda: (0, 0, 6000, 6000))
+        tope = p.limite_tamano()
+        monkeypatch.setattr(p, "limite_tamano", lambda: 120)
+        guardados = []
+        ctl.persistir = lambda: guardados.append(estado.tamano_interfaz)
+        estado.poner_tamano_interfaz(200)
+        assert tope >= 120 and p.aplicar_tamano() is True
+        assert estado.tamano_interfaz == 120 and p._tamano_aplicado == 120 and guardados == [120]
+    finally:
+        widgets._ESCALA = antes
+
+
+def test_reducir_siempre_esta_permitido(montaje, area_grande):
+    p, estado, _, _ = montaje
+    antes = widgets._ESCALA
+    try:
+        estado.poner_tamano_interfaz(70)
+        assert p.aplicar_tamano() is True and p._tamano_aplicado == 70
+    finally:
+        widgets._ESCALA = antes
+
+
+def test_arrastrar_la_esquina_enseña_una_guia_y_reconstruye_una_vez_al_soltar(montaje, area_grande):
+    p, estado, ctl, _ = montaje
+    antes = widgets._ESCALA
+    try:
+        guardados = []
+        ctl.persistir = lambda: guardados.append(estado.tamano_interfaz)
+        ancho, alto = p.raiz.winfo_reqwidth(), p.raiz.winfo_reqheight()
+        p.raiz.winfo_width = lambda: ancho
+        p.raiz.winfo_height = lambda: alto
+        assert p.agarre.winfo_manager() == "place"  # está puesto en la esquina
+        marco = p.marco
+        p._agarre_inicio(SimpleNamespace(x_root=1000, y_root=1000))
+        p._agarre_mover(SimpleNamespace(x_root=1000 + ancho // 4, y_root=1000 + alto // 4))  # +25 %
+        assert p._guia is not None and p._guia.winfo_exists()
+        assert p.marco is marco and estado.tamano_interfaz == 100  # mientras se arrastra no se reconstruye nada
+        p._agarre_mover(SimpleNamespace(x_root=1000 - ancho // 3, y_root=1000 - alto // 3))  # -33 %
+        assert p._agarre_pct == 70  # no baja del mínimo
+        p._agarre_mover(SimpleNamespace(x_root=1000 + ancho // 4, y_root=1000 + alto // 4))
+        p._agarre_fin(None)
+        assert p._guia is None and p._agarre_ini is None
+        assert estado.tamano_interfaz == 125 and p._tamano_aplicado == 125 and p.marco is not marco
+        assert guardados == [125]
+        p._agarre_fin(None)  # soltar otra vez no hace nada
+        p._agarre_mover(SimpleNamespace(x_root=5000, y_root=5000))
+        assert estado.tamano_interfaz == 125 and p._guia is None and guardados == [125]
+    finally:
+        widgets._ESCALA = antes
+
+
+def test_soltar_sin_mover_no_reconstruye_ni_guarda(montaje, area_grande):
+    p, estado, ctl, _ = montaje
+    guardados = []
+    ctl.persistir = lambda: guardados.append(1)
+    marco = p.marco
+    p._agarre_inicio(SimpleNamespace(x_root=10, y_root=10))
+    p._agarre_fin(None)
+    assert p.marco is marco and guardados == []

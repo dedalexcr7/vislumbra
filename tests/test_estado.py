@@ -837,12 +837,13 @@ def test_el_ajuste_del_apagado_multiple_se_guarda_y_exige_un_booleano():
         est.poner_apagado_multiple("sí")
 
 
-def test_el_tamano_de_la_interfaz_se_guarda_y_solo_admite_los_valores_de_la_lista():
+def test_el_tamano_de_la_interfaz_se_guarda_y_solo_admite_valores_del_rango():
     est = Estado(configuracion(), [Mon(1, "m-1", True)])
     assert est.tamano_interfaz == 100
+    est.poner_tamano_interfaz(93)  # cualquier valor del rango (se arrastra la esquina), no solo los de la lista
+    assert est.conf_persistible().tamano_interfaz == 93
     est.poner_tamano_interfaz(150)
-    assert est.conf_persistible().tamano_interfaz == 150
-    for malo in (90, 300, True, "150"):
+    for malo in (69, 301, True, "150", 120.5):
         with pytest.raises(ValueError):
             est.poner_tamano_interfaz(malo)
     assert est.tamano_interfaz == 150

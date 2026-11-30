@@ -19,7 +19,7 @@ from .atajos import ACCIONES as ACCIONES_ATAJOS
 from .atajos import ETIQUETAS as ETIQUETAS_ATAJOS
 from .atajos import ETIQUETAS_AVISO, PERFIL as PERFIL_ATAJO, ErrorAtajo, combinacion as combinacion_de, tecla_de_vk
 from .estado import Estado
-from .perfiles import TAMANOS_INTERFAZ, ErrorPerfil
+from .perfiles import TAMANOS_PREDEFINIDOS, ErrorPerfil
 from .programas import ALCANCE_ACTIVO, ALCANCE_VENTANA, alcance_de_monitor, clave_de_alcance
 from .widgets import (
     ACENTO, AVISO, PELIGRO, TEXTO_SUAVE, BORDE_BOTON, BORDE_VENTANA, CABECERA, CAMPO, FONDO_VENTANA, LINEA, PISTA, TEXTO, Boton, CampoRedondo, Casilla, ItemLateral, Selector, Tarjeta,
@@ -679,11 +679,11 @@ class DialogoAjustes(Dialogo):
         self.lbl_inicio.pack(fill="x")
         self._subtitulo(m, "Tamaño de la interfaz")
         self._descripcion(
-            m, "Agranda el panel y las ventanas multiplicando la escala de Windows (100 % es tal como la da Windows). "
-               "Se aplica al cerrar Ajustes.", ancho,
+            m, "Multiplica la escala de Windows (100 % es tal como la da Windows) y nunca pasa del alto de la pantalla. "
+               "También puedes arrastrar la esquina inferior derecha del panel. Se aplica al cerrar Ajustes.", ancho,
         )
         self.var_tamano = tk.StringVar(master=self, value=f"{self.estado.tamano_interfaz} %")
-        self.combo_tamano = Selector(m, self.var_tamano, [f"{n} %" for n in TAMANOS_INTERFAZ], tam=12, comando=self._tamano_cambiado)
+        self.combo_tamano = Selector(m, self.var_tamano, [f"{n} %" for n in TAMANOS_PREDEFINIDOS], tam=12, comando=self._tamano_cambiado)
         self.combo_tamano.pack(anchor="w")
         return m
 

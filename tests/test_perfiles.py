@@ -483,6 +483,15 @@ def test_el_tamano_de_la_interfaz_va_al_100_y_se_guarda_de_ida_y_vuelta(tmp_path
     assert leida.tamano_interfaz == 150 and avisos == []
 
 
+@pytest.mark.parametrize("valor", [70, 93, 300])
+def test_cualquier_tamano_del_rango_se_lee(tmp_path, conf, valor):
+    ruta = tmp_path / "config.json"
+    conf.tamano_interfaz = valor
+    perfiles.guardar_en(conf, ruta)
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.tamano_interfaz == valor and avisos == []
+
+
 def test_un_archivo_sin_tamano_de_interfaz_se_lee_igual(tmp_path, conf):
     ruta = tmp_path / "config.json"
     perfiles.guardar_en(conf, ruta)
@@ -493,7 +502,7 @@ def test_un_archivo_sin_tamano_de_interfaz_se_lee_igual(tmp_path, conf):
     assert leida.tamano_interfaz == 100 and leida.apagado_multiple is True and leida.actualizaciones_al_abrir is True and avisos == []
 
 
-@pytest.mark.parametrize("valor", [90, 300, "150", True, None, 125.5])
+@pytest.mark.parametrize("valor", [69, 301, "150", True, None, 125.5])
 def test_un_tamano_de_interfaz_no_valido_se_ignora_con_aviso_sin_perder_el_resto(tmp_path, conf, valor):
     ruta = tmp_path / "config.json"
     perfiles.guardar_en(conf, ruta)

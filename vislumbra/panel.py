@@ -18,12 +18,12 @@ from typing import Protocol
 
 from . import __version__, actualizaciones, color, dialogos, dibujo, escala, procesos, sistema
 from .estado import Estado
-from .perfiles import ErrorPerfil
+from .perfiles import TAMANO_MAX, TAMANO_MIN, ErrorPerfil
 from .widgets import (  # noqa: F401  (AVISO, PELIGRO y TEXTO_SUAVE los importa app.py)
     ACENTO, AVISO, AVISO_MARGEN, BORDE_BOTON, BORDE_VENTANA, BOTON, CABECERA, CAMPO, CANAL, DEGRADADO_TEMPERATURA,
     FONDO_VENTANA, FUERTE_BORDE, FUERTE_FONDO, LINEA, MARCA_NEUTRO, OLIVA, PELIGRO, PESTANA, PESTANA_ACTIVA, PISTA, TEXTO,
-    TEXTO_SUAVE, VERDE, Boton, BotonEngranaje, BotonMinimizar, Casilla, Tarjeta, TextoMixto, degradado, dibujar_logo, fijar_escala, fuente,
-    nueva_posicion, px, recortar, rect_redondeado,
+    TEXTO_SUAVE, VERDE, AgarreEsquina, Boton, BotonEngranaje, BotonMinimizar, Casilla, Tarjeta, TextoMixto, degradado, dibujar_logo, escala_windows, fijar_escala, fuente,
+    nueva_posicion, porcentaje_arrastrado, px, recortar, rect_redondeado,
 )
 
 IDENTIDAD = color.rampa_identidad()
@@ -378,6 +378,15 @@ class Panel:
         self._tamano_aplicado = estado.tamano_interfaz  # % de «Tamaño de la interfaz» con el que está construida la ventana
         fijar_escala(raiz, self._tamano_aplicado)
         self._construir()
+        # El agarre es hijo de la ventana y no del marco: sobrevive a la reconstrucción mientras se arrastra.
+        self._agarre_ini: tuple[int, int, int, int, int, int] | None = None
+        self._agarre_pct = self._tamano_aplicado  # el porcentaje que se aplicará al soltar
+        self._guia: tk.Toplevel | None = None  # marco que enseña el tamaño nuevo mientras se arrastra
+        self.agarre = AgarreEsquina(raiz)
+        self.agarre.place(relx=1.0, rely=1.0, anchor="se", x=-px(4), y=-px(4))  # algo dentro: las esquinas redondeadas de Windows 11 lo recortarían
+        self.agarre.bind("<ButtonPress-1>", self._agarre_inicio)
+        self.agarre.bind("<B1-Motion>", self._agarre_mover)
+        self.agarre.bind("<ButtonRelease-1>", self._agarre_fin)
         self.refrescar()
         self.raiz.after(250, self._tick)
 
@@ -628,16 +637,35 @@ class Panel:
         self.aplicar_tamano()  # «Tamaño de la interfaz» (Ajustes → General): se reconstruye con el diálogo ya cerrado
         self.refrescar()  # Ajustes → Avanzado puede haber mostrado u ocultado la casilla «Solo la principal»
 
+    def limite_tamano(self) -> int:
+        """% máximo de «Tamaño de la interfaz» con el que el panel cabe **en alto** en el área de trabajo (nunca menos de 100).
+
+        Se calcula con lo que mide ahora la ventana: el alto por unidad de escala sale de dividir entre la escala actual.
+        """
+        self.raiz.update_idletasks()
+        _, arriba, _, abajo = sistema.area_de_trabajo()
+        escala = max(0.1, px(1000) / 1000)
+        por_unidad = self.raiz.winfo_reqheight() / escala
+        maxima = (abajo - arriba - 8) / max(1.0, por_unidad)  # escala total que cabe
+        return max(100, min(TAMANO_MAX, int(maxima / max(0.1, escala_windows()) * 100)))
+
     def aplicar_tamano(self) -> bool:
         """Si «Tamaño de la interfaz» cambió, vuelve a construir la ventana con la escala nueva (Windows × porcentaje).
 
+        El porcentaje se **limita a la pantalla** (``limite_tamano``) y, si hubo que recortarlo, se guarda recortado.
         Los diálogos y menús que se abran después usan ``px()`` y salen ya a la escala nueva. Se hace con la ventana
         invisible para que no se vea cómo se redibuja. Devuelve ``True`` si hubo cambio.
         """
+        r = self.raiz
         nuevo = self.estado.tamano_interfaz
+        if nuevo > 100 and nuevo != self._tamano_aplicado:
+            tope = self.limite_tamano()
+            if nuevo > tope:
+                nuevo = tope
+                self.estado.poner_tamano_interfaz(nuevo)
+                self.ctl.persistir()
         if nuevo == self._tamano_aplicado:
             return False
-        r = self.raiz
         alfa = float(r.attributes("-alpha"))
         r.attributes("-alpha", 0.0)
         try:
@@ -648,10 +676,55 @@ class Panel:
             self._botones_fijos, self._nombres_fijos, self._fuentes = {}, None, {}
             self._construir()
             self.refrescar()
+            self.agarre.reajustar()
+            tk.Misc.lift(self.agarre)  # Canvas.lift mueve elementos: aquí hay que subir el widget
             r.update_idletasks()
         finally:
             r.attributes("-alpha", alfa)
         return True
+
+    # -- cambiar el tamaño agarrando la esquina --------------------------------------------------------------------------------
+    # Reconstruir el panel cuesta ~0,5 s (Tk coloca ~100 widgets): mientras se arrastra solo se mueve un marco-guía
+    # (barato, con el tamaño y las proporciones que tendrá) y el panel se reconstruye **una vez, al soltar**.
+    def _agarre_inicio(self, e) -> None:
+        r = self.raiz
+        r.update_idletasks()
+        self._agarre_ini = (e.x_root, e.y_root, r.winfo_width(), r.winfo_height(), self._tamano_aplicado, self.limite_tamano())
+        self._agarre_pct = self._tamano_aplicado
+
+    def _agarre_mover(self, e) -> None:
+        if self._agarre_ini is None:
+            return
+        x0, y0, ancho, alto, pct0, tope = self._agarre_ini
+        self._agarre_pct = porcentaje_arrastrado(pct0, ancho, alto, e.x_root - x0, e.y_root - y0, TAMANO_MIN, tope)
+        razon = self._agarre_pct / pct0
+        self._mostrar_guia(round(ancho * razon), round(alto * razon))
+
+    def _mostrar_guia(self, ancho: int, alto: int) -> None:
+        """Marco semitransparente con el tamaño que tendrá el panel, en su misma esquina superior izquierda."""
+        r = self.raiz
+        if self._guia is None:
+            guia = tk.Toplevel(r)
+            guia.overrideredirect(True)
+            guia.configure(bg=ACENTO)
+            try:
+                guia.attributes("-alpha", 0.35, "-topmost", True)
+            except tk.TclError:
+                pass
+            self._guia = guia
+        self._guia.geometry(f"{max(1, ancho)}x{max(1, alto)}+{r.winfo_x()}+{r.winfo_y()}")
+
+    def _agarre_fin(self, _e) -> None:
+        if self._agarre_ini is None:
+            return
+        self._agarre_ini = None
+        if self._guia is not None:
+            self._guia.destroy()
+            self._guia = None
+        if self._agarre_pct != self._tamano_aplicado:
+            self.estado.poner_tamano_interfaz(self._agarre_pct)
+            self.aplicar_tamano()
+            self.ctl.persistir()
 
     # -- diálogos --------------------------------------------------------------------------------------------------------------
     def _preguntar_texto(self, titulo: str, mensaje: str, inicial: str) -> str | None:

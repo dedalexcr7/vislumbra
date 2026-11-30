@@ -2,6 +2,14 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-29 · creación (fase 10, etapa 3 rehecha: límite de pantalla y esquina agarrable; sin publicar)
+- **Pedido del autor:** limitar el tamaño y poder cambiarlo agarrando una esquina «como una app cualquiera». **Paleta del tema «Atardecer»** recibida: `#8B136A #3D0C63 #E92A53 #DBB6CF #FD7C2C` (guardada en `docs/plan-fase-10.md`).
+- **Hecho:** el tamaño es ahora cualquier valor de **70 a 300 %** (antes 4 fijos; la lista de Ajustes ofrece 70, 85, 100, 125, 150 y 200). **Límite por pantalla:** `Panel.limite_tamano()` calcula el % con el que el panel cabe en alto en el área de trabajo (nunca menos de 100) y `aplicar_tamano` recorta y guarda lo recortado. **Agarre** (`AgarreEsquina`, tres rayas en la esquina inferior derecha): al arrastrar se ve un marco-guía semitransparente con las proporciones del panel y **al soltar** se reconstruye y se guarda. Reducir siempre se permite.
+- **Por qué no en vivo:** medido, reconstruir el panel cuesta ~0,5 s (casi todo es Tk colocando ~100 widgets); en vivo iría a saltos.
+- **Medido en este equipo:** Windows al 125 %, área de trabajo 2560×1400; a 100 % el panel mide 1018 px de alto y el límite sale en 136 %. A 70 % mide 715 px y se lee bien (captura).
+- **Verificado por ejecución:** `pytest -q` **1317 en verde y 6 saltadas**; capturas a 70, 85, 100 y 110 % con el agarre en su sitio. **No verificado:** arrastrar con el ratón real (las pruebas llaman a los manejadores con eventos simulados), el marco-guía a la vista, varios monitores con distinta resolución (el límite usa el área de trabajo principal) y el comportamiento si la ventana está en un monitor más pequeño.
+- **Para el autor:** agarrar la esquina inferior derecha del panel (rayas diagonales) y arrastrar; soltar para aplicar. Probar también Ajustes → General → «Tamaño de la interfaz».
+
 ## 2026-11-29 · creación (fase 10, etapas 0 a 3; sin publicar)
 - **Hecho (5 commits tras el del plan):**
   - **Etapa 0:** `herramientas/medir_consumo.py` (solo lectura, `ctypes`): CPU, memoria, hilos, handles y antigüedad de un proceso, con reparto por hilo. Comprobación cruzada con la línea base: 2,94 % de un núcleo, 48,0 MB y 12 hilos, igual que las medidas de PowerShell (`docs/medidas-interfaz.md`).

@@ -43,6 +43,10 @@
 - **Opciones que sí caben:** listar los monitores al cambiar la pantalla (en vez de sondear), no consultar procesos si no hay programas asociados y la cola de Tk a 100 ms (solo si no empeora los avisos de los atajos; la emergencia no pasa por Tk).
 - **Cada cambio se mide** antes y después y lleva su prueba. **Riesgo:** no retrasar la reaplicación al entrar o salir de un juego ni el apagado y encendido de pantallas (fase 9).
 
+**Paleta del tema «Atardecer» (dada por el autor, 29-nov, sacada de una imagen de referencia con 5 colores dominantes):** `#8B136A` (magenta oscuro, 25 %), `#3D0C63` (violeta oscuro, 28 %), `#E92A53` (rojo rosado, 20 %), `#DBB6CF` (rosa claro, 11 %) y `#FD7C2C` (naranja, 16 %). Solo se usan estos valores; nada del nombre, la tipografía ni el dibujo de la imagen.
+
+**Cambio de la etapa 3 (pedido del autor, 29-nov):** el panel **no puede pasar del alto de la pantalla** y el tamaño se cambia **agarrando la esquina inferior derecha** como en cualquier ventana (rango 70 a 300 %, conserva las proporciones). Mientras se arrastra se ve un marco-guía y el panel se reconstruye al soltar (reconstruirlo cuesta ~0,5 s, demasiado para hacerlo en vivo).
+
 **Etapa 1: pulido visual.** Ayudante `dibujo.py` con Pillow (dibujo al cuádruple y reducción a un `PhotoImage`, en caché).
 - Casilla perfectamente cuadrada.
 - Curva suave y continua, con todos sus puntos.

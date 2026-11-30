@@ -123,7 +123,8 @@ def _perfil_de_json(d) -> Perfil:
     return Perfil(nombre, Ajuste(leidos["r"], leidos["g"], leidos["b"], temperatura), vinculado)
 
 MAX_NOMBRE_MONITOR = 24  # caracteres del nombre que el usuario pone a un monitor
-TAMANOS_INTERFAZ = (100, 125, 150, 200)  # % que multiplica la escala de Windows; 100 = tal como la da Windows
+TAMANO_MIN, TAMANO_MAX = 70, 300  # % que multiplica la escala de Windows (100 = tal como la da Windows); el panel lo limita además a la pantalla
+TAMANOS_PREDEFINIDOS = (70, 85, 100, 125, 150, 200)  # los de la lista de Ajustes (arrastrando la esquina vale cualquiera del rango)
 
 
 @dataclass
@@ -137,7 +138,7 @@ class Configuracion:
     atajos: Atajos = field(default_factory=Atajos.por_defecto)  # atajos de teclado globales
     actualizaciones_al_abrir: bool = False  # casilla de Ajustes: buscar versión nueva al abrir la app (desmarcada por defecto)
     apagado_multiple: bool = False  # casilla de Ajustes → Avanzado: activa el atajo de apagar las demás pantallas (desmarcada por defecto)
-    tamano_interfaz: int = 100  # Ajustes → General: % que multiplica la escala de Windows (uno de ``TAMANOS_INTERFAZ``)
+    tamano_interfaz: int = 100  # Ajustes → General: % que multiplica la escala de Windows (entre ``TAMANO_MIN`` y ``TAMANO_MAX``)
     monitores_visibles: dict[str, dict] = field(default_factory=dict)  # clave -> {"numero": n, "nombre": ""}: cómo se llama cada monitor y su lugar
     avisos_lectura: list[str] = field(default_factory=list, repr=False, compare=False)  # lo que se descartó al leer
 
@@ -357,7 +358,7 @@ class Configuracion:
                 conf.avisos_lectura.append("«ajustes» del archivo de configuración no es válido: se usan los valores por defecto.")
             if isinstance(ajustes, dict) and "tamano_interfaz" in ajustes:  # opcional: un archivo antiguo no lo trae
                 tamano = ajustes["tamano_interfaz"]
-                if isinstance(tamano, int) and not isinstance(tamano, bool) and tamano in TAMANOS_INTERFAZ:
+                if isinstance(tamano, int) and not isinstance(tamano, bool) and TAMANO_MIN <= tamano <= TAMANO_MAX:
                     conf.tamano_interfaz = tamano
                 else:
                     conf.avisos_lectura.append("El tamaño de la interfaz del archivo de configuración no es válido: se usa el de Windows (100 %).")
