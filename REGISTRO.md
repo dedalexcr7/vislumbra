@@ -2,6 +2,13 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-29 · planificación (fase 10: interfaz, temas y GitHub)
+- **Hecho:** plan aprobado por el autor en `docs/plan-fase-10.md`, con las **medidas de la 1.3.0** en `docs/medidas-interfaz.md`. `PLAN.md` actualizado. Las ideas que lo originan están en `docs/ideas-captura-saturacion-y-confianza.md` (§5 a §9).
+- **Medido (solo lectura, `Vislumbra.exe` en marcha):** 49,4 MB de memoria de trabajo, 12 hilos y 3,5 a 4 % de un núcleo (~0,2 % del total en 16 núcleos); **con el panel oculto, lo mismo**. Cronometrado: listar monitores 2,4 ms y leer 3 rampas 1,9 ms (a 4 por segundo) y la lista de procesos 12 ms (a 1 por segundo); coincide con el reparto por hilo, pero es una hipótesis porque Windows no da nombres de hilo.
+- **Decisiones del autor:** hacer todo y optimizar luego solo si hace falta; **ninguna consulta de fondo a más de 1,5 s** (3 s ya se nota); la etapa de optimización queda aplazada; mejorar el GitHub (README con capturas, explicaciones y preguntas frecuentes, en español e inglés). «Normal» nunca se edita y el perfil activo arranca en «Normal» más los monitores fijos.
+- **Sin verificar:** el efecto de cualquier cambio en el consumo; los FPS en un juego (solo los mide el autor); el comportamiento de Qt o web con transparencia (prototipo opcional); que todas las medidas del panel pasen por `px()`.
+- **Siguiente:** sesión de creación de la fase 10, empezando por la etapa 0 (herramienta de medida y maqueta del tema).
+
 ## 2026-11-29 · publicación (1.3.0)
 - **Hecho:** release **v1.3.0** con `Vislumbra-1.3.0-windows-x64.zip` (30,0 MB; SHA-256 `7e2c6695…64f4`, completo en las notas), etiqueta `v1.3.0` en `4c656c6`. Lleva: apagar y encender pantallas con casillas, nombres y lugares fijos con «Renombrar…», atajo de apagado múltiple y casilla «Solo principal», menú Inicio, sin parpadeos al restaurar, nombre «Vislumbra» del `.exe` y el arreglo de la rampa neutra al volver un monitor apagado.
 - **Verificado por ejecución:** `pytest -q` 1247 en verde y 6 saltadas; compilación con Python 3.12.10; `probar_exe.py` en verde; zip aceptado por `paquete.verificar_zip` y extraído en una carpeta con tildes (`--version` 1.3.0); sin rutas personales ni correos propios dentro del zip (las coincidencias son de la biblioteca estándar de Python y la URL pública del repositorio). El autor probó el `.exe` de `dist` (casillas, nombres, atajo, «Solo principal») y dijo que funciona bien.

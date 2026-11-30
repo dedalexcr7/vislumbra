@@ -129,6 +129,11 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
 
 - **Fase 8 – Actualización automática** (**implementada y publicada en la 1.2.0**; plan aprobado: `docs/plan-fase-8.md`): «Actualizar ahora» descarga la versión nueva (solo de las releases del repositorio, con comprobación del SHA-256 de GitHub, del propietario, de la versión y del zip), cierra la app y un ayudante (`Actualizador.exe`, tercer ejecutable) reemplaza los archivos con copia de seguridad y vuelta atrás si la nueva no arranca, conservando `%APPDATA%\Vislumbra`. También: punto de aviso en el engranaje y entrada en la bandeja cuando hay versión nueva, y aviso «se actualizó de X a Y» al arrancar. **Pendiente:** probarla de punta a punta (hacen falta dos releases: la 1.2.0, que se instala a mano, y una posterior).
 
+- **Fase 10 – Interfaz, edición opcional, escalado, temas y GitHub** (plan aprobado: `docs/plan-fase-10.md`; medidas en `docs/medidas-interfaz.md`; la fase 9, apagar y encender pantallas, está en `docs/plan-fase-9.md`):
+  - Etapas: línea base y maqueta del tema; pulido visual (casilla, curva, pestaña) con Pillow y caché; icono único; tamaño de la interfaz; **edición opcional** («Normal» nunca se edita; «Nuevo perfil» y «Editar»; el perfil activo arranca en «Normal» más los monitores fijos); temas (el actual idéntico y «Atardecer» beta); GitHub profesional.
+  - **Reglas:** sin tocar la lógica de pantalla; cada etapa se mide antes y después; nada de trabajo con el panel oculto ni de efectos que pesen; **ninguna consulta de fondo a más de 1,5 s**; la optimización de consumo (3,5 % de un núcleo en reposo, medido) se aplaza al final; el repositorio sigue privado.
+  - **Aparcado:** rehacer la interfaz con otra tecnología (solo un prototipo comparativo opcional, con criterio de paso de rendimiento).
+
 ## Ideas (sin planificar)
 Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
 
