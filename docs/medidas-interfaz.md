@@ -34,3 +34,8 @@ Las dos primeras suman ~4,4 ms × 4 por segundo ≈ **1,75 %** (cuadra con el hi
 - En el total del equipo es ~0,2 % de la CPU. No se puede afirmar que cause pérdida de FPS; lo único que lo dirá es la prueba del autor en un juego.
 - **Candidatos a reducir** (sin cambiar lo que hace la app): listar los monitores cada 1 s y no cada 0,25 s (la lectura de la rampa sigue a 4 por segundo; **el autor no admite consultas a más de 1,5 s**); no mirar los procesos si no hay programas asociados (si no, se queda en 1 s); la cola de Tk de 50 ms a 100 ms (el principal, 0,52 %).
 - **Sin medir:** el efecto de esos cambios, la actividad durante un juego, el uso de GPU y el tiempo de arranque.
+
+## Herramienta `herramientas/medir_consumo.py` (etapa 0)
+Solo lectura, con `ctypes` (`GetProcessTimes`, `GetProcessMemoryInfo`, hilos con `GetThreadTimes`). Uso: `python herramientas/medir_consumo.py --segundos 30 --por-hilo [--md]`.
+
+**Comprobación cruzada (29-nov, `Vislumbra.exe` en marcha, 10 s, estado del panel sin anotar):** 2,94 % de un núcleo (0,18 % del equipo), 48,0 MB de trabajo, 33,9 MB privados, 12 hilos, 385 handles; dos hilos con 1,70 % y 1,24 %. **Coincide con las medidas de PowerShell de arriba**, así que la herramienta sirve de vara. Sigue pendiente medir con el panel visible y con un deslizador en movimiento, y repetirlo en cada etapa.
