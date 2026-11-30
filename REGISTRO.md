@@ -4,10 +4,18 @@ Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesi
 
 ## 2026-11-29 · incidencia I-15 para la sesión de test (panel que no responde tras «Salir» desde la bandeja)
 - **Lo que cuenta el autor (mensajes y una foto de la pantalla con un vídeo de 33 s; no he visto el vídeo):** la app estaba cerrada (oculta en la bandeja) y quiso cerrarla del todo desde la flechita de iconos ocultos de la barra de tareas con **«Salir»**. En vez de cerrarse **se abrió el panel y no dejaba hacer nada, ni cerrarlo**. La foto muestra el panel con «Perfil 1» en edición, 0,0 % de margen y los deslizadores en el neutro.
-- **Pendiente de saber:** qué versión corría (la `Vislumbra.exe` instalada es la 1.2.x o 1.3.0; **no es el código nuevo de la fase 10**, que no está compilado), si ya había un panel abierto o minimizado antes de pulsar «Salir», si quedó algún proceso `Vislumbra.exe` vivo al final y qué dice la bitácora de `%APPDATA%\Vislumbra`.
+- **Versión (confirmada por el autor):** la última publicada, la **1.3.0**; no es el código nuevo de la fase 10 (sin compilar). **El autor no ha podido repetirlo.**
+- **Pendiente de saber:** si ya había un panel abierto o minimizado antes de pulsar «Salir», si quedó algún proceso `Vislumbra.exe` vivo al final y qué dice la bitácora de `%APPDATA%\Vislumbra`.
 - **Sin hipótesis verificada.** Cosas que mirar: el camino «Salir» del menú de la bandeja con el panel oculto (`App.salir`, `confirmar_salida` con un perfil sin guardar: puede abrir el diálogo «¿Guardar?» **detrás** del panel o sin recibir el foco, y entonces el panel parece bloqueado porque el diálogo es modal); el panel mostrándose a la vez que la confirmación; y si el cierre espera a algo (cuenta atrás de apagado múltiple, hilo de aplicador).
 - **Para reproducir:** ocultar el panel con un perfil nuevo sin guardar (el «Perfil 1» de la foto), pulsar «Salir» en el menú de la bandeja y comprobar si aparece una pregunta oculta; repetirlo sin cambios pendientes.
 - **No se ha tocado nada** (se queda para la sesión de test, como pidió el autor).
+
+## 2026-11-29 · relevo a la sesión de test
+- **Qué probar (sesión de test, sin añadir funciones):**
+  1. **I-15** (arriba): intentar reproducirla con la 1.3.0 y, si no sale, leer por código el camino «Salir» de la bandeja con el panel oculto y un perfil sin guardar (`App.salir`, `Panel.confirmar_salida`, foco y orden de los diálogos modales).
+  2. **Fase 10, etapas 0 a 3** (commits `6d2512a` a `620664b`, sin compilar ni publicar): lista de comprobación visual en las entradas de creación de hoy (casilla cuadrada, curva suave, título de pestaña sin tapar, barra inferior, logo de la cabecera, Ajustes → «Tamaño de la interfaz» y **arrastrar la esquina inferior derecha**, con el marco-guía y el límite de pantalla a 70, 100 y el máximo). Medir con `herramientas/medir_consumo.py` antes y después.
+  3. Con un `.exe` compilado a propósito, no con el de la bandeja (es la 1.3.0).
+- **Después, sesión de creación:** etapa 4 (edición opcional, la que cambia el arranque), maqueta del tema con la paleta de `docs/plan-fase-10.md`, etapa 5 y GitHub.
 
 ## 2026-11-29 · creación (fase 10, etapa 3 rehecha: límite de pantalla y esquina agarrable; sin publicar)
 - **Pedido del autor:** limitar el tamaño y poder cambiarlo agarrando una esquina «como una app cualquiera». **Paleta del tema «Atardecer»** recibida: `#8B136A #3D0C63 #E92A53 #DBB6CF #FD7C2C` (guardada en `docs/plan-fase-10.md`).
