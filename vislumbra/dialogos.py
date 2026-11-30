@@ -132,7 +132,10 @@ class Dialogo(tk.Toplevel):
         self.geometry(f"+{x}+{y}")
         self.deiconify()
         sistema.redondear_ventana(self, BORDE_VENTANA)
-        self.lift()
+        # Delante de todo una vez: si el panel acaba de mostrarse (``traer_al_frente`` lo deja «siempre encima» 150 ms), un
+        # diálogo normal queda detrás, con el panel bloqueado por su ``grab`` y sin que se vea (I-15).
+        if not sistema.traer_al_frente(self):
+            self.lift()
         try:
             self.grab_set()
         except tk.TclError:

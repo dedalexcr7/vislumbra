@@ -993,3 +993,43 @@ def test_el_atajo_de_apagado_multiple_solo_aparece_en_atajos_si_esta_activado(di
         assert d2.filas_ui[("accion", "apagado_multiple")]["comb"].cget("text") == "Ctrl+Alt+Mayús+A"
     finally:
         d2.destroy()
+
+
+# --- I-15: el diálogo no puede quedar detrás del panel recién mostrado --------------------------------------------
+def _orden_z(*manejadores):
+    """De arriba abajo, el orden en que Windows apila estas ventanas."""
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    user32.GetTopWindow.restype = ctypes.c_void_p
+    user32.GetWindow.restype = ctypes.c_void_p
+    user32.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    orden, h = [], user32.GetTopWindow(None)
+    while h and len(orden) < len(manejadores):
+        if h in manejadores:
+            orden.append(h)
+        h = user32.GetWindow(h, 2)  # GW_HWNDNEXT
+    return orden
+
+
+def test_un_dialogo_abierto_justo_tras_mostrar_el_panel_queda_delante(raiz):
+    """``traer_al_frente`` deja el panel «siempre encima» 150 ms; un diálogo abierto en ese instante (Salir desde la bandeja con
+    cambios sin guardar) quedaba detrás, con el panel bloqueado por su ``grab`` y sin que se viera."""
+    from vislumbra import sistema
+
+    raiz.deiconify()
+    raiz.update()
+    h_panel = sistema._manejador(raiz)
+    if h_panel is None:
+        pytest.skip("sin manejador de ventana (no es Windows)")
+    assert sistema.traer_al_frente(raiz)
+    raiz.update()
+    d = con_texto(raiz)
+    try:
+        d.mostrar(raiz)
+        d.update()
+        h_dialogo = sistema._manejador(d)
+        assert _orden_z(h_panel, h_dialogo) == [h_dialogo, h_panel]
+    finally:
+        d._cerrar(None)
+        raiz.withdraw()
