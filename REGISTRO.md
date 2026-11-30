@@ -2,6 +2,13 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-29 · incidencia I-15 para la sesión de test (panel que no responde tras «Salir» desde la bandeja)
+- **Lo que cuenta el autor (mensajes y una foto de la pantalla con un vídeo de 33 s; no he visto el vídeo):** la app estaba cerrada (oculta en la bandeja) y quiso cerrarla del todo desde la flechita de iconos ocultos de la barra de tareas con **«Salir»**. En vez de cerrarse **se abrió el panel y no dejaba hacer nada, ni cerrarlo**. La foto muestra el panel con «Perfil 1» en edición, 0,0 % de margen y los deslizadores en el neutro.
+- **Pendiente de saber:** qué versión corría (la `Vislumbra.exe` instalada es la 1.2.x o 1.3.0; **no es el código nuevo de la fase 10**, que no está compilado), si ya había un panel abierto o minimizado antes de pulsar «Salir», si quedó algún proceso `Vislumbra.exe` vivo al final y qué dice la bitácora de `%APPDATA%\Vislumbra`.
+- **Sin hipótesis verificada.** Cosas que mirar: el camino «Salir» del menú de la bandeja con el panel oculto (`App.salir`, `confirmar_salida` con un perfil sin guardar: puede abrir el diálogo «¿Guardar?» **detrás** del panel o sin recibir el foco, y entonces el panel parece bloqueado porque el diálogo es modal); el panel mostrándose a la vez que la confirmación; y si el cierre espera a algo (cuenta atrás de apagado múltiple, hilo de aplicador).
+- **Para reproducir:** ocultar el panel con un perfil nuevo sin guardar (el «Perfil 1» de la foto), pulsar «Salir» en el menú de la bandeja y comprobar si aparece una pregunta oculta; repetirlo sin cambios pendientes.
+- **No se ha tocado nada** (se queda para la sesión de test, como pidió el autor).
+
 ## 2026-11-29 · creación (fase 10, etapa 3 rehecha: límite de pantalla y esquina agarrable; sin publicar)
 - **Pedido del autor:** limitar el tamaño y poder cambiarlo agarrando una esquina «como una app cualquiera». **Paleta del tema «Atardecer»** recibida: `#8B136A #3D0C63 #E92A53 #DBB6CF #FD7C2C` (guardada en `docs/plan-fase-10.md`).
 - **Hecho:** el tamaño es ahora cualquier valor de **70 a 300 %** (antes 4 fijos; la lista de Ajustes ofrece 70, 85, 100, 125, 150 y 200). **Límite por pantalla:** `Panel.limite_tamano()` calcula el % con el que el panel cabe en alto en el área de trabajo (nunca menos de 100) y `aplicar_tamano` recorta y guarda lo recortado. **Agarre** (`AgarreEsquina`, tres rayas en la esquina inferior derecha): al arrastrar se ve un marco-guía semitransparente con las proporciones del panel y **al soltar** se reconstruye y se guarda. Reducir siempre se permite.
