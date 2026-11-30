@@ -19,11 +19,12 @@ from typing import Protocol
 from . import __version__, actualizaciones, color, dialogos, dibujo, escala, procesos, sistema
 from .estado import Estado
 from .perfiles import TAMANO_MAX, TAMANO_MIN, ErrorPerfil
+from .perfiles import _clave as _clave_perfil
 from .widgets import (  # noqa: F401  (AVISO, PELIGRO y TEXTO_SUAVE los importa app.py)
     ACENTO, AVISO, AVISO_MARGEN, BORDE_BOTON, BORDE_VENTANA, BOTON, CABECERA, CAMPO, CANAL, DEGRADADO_TEMPERATURA,
     FONDO_VENTANA, FUERTE_BORDE, FUERTE_FONDO, LINEA, MARCA_NEUTRO, OLIVA, PELIGRO, PESTANA, PESTANA_ACTIVA, PISTA, TEXTO,
     TEXTO_SUAVE, VERDE, AgarreEsquina, Boton, BotonEngranaje, BotonMinimizar, Casilla, Tarjeta, TextoMixto, degradado, dibujar_logo, escala_windows, fijar_escala, fuente,
-    nueva_posicion, porcentaje_arrastrado, px, recortar, rect_redondeado,
+    mezclar, nueva_posicion, porcentaje_arrastrado, px, recortar, rect_redondeado,
 )
 
 IDENTIDAD = color.rampa_identidad()
@@ -95,10 +96,13 @@ class Deslizador(tk.Frame):
         self._centro = self.par.neutro
         self._ref: tuple[float, float] | None = None  # (posición del ratón, posición del valor) con Mayús
         self._arrastrando = False
+        self.activado = True  # en gris (False) mientras no se edita nada: no responde a nada
+        self._botones_pm: list[Boton] = []
         self.columnconfigure(0, minsize=px(84))
         self.columnconfigure(1, weight=1)
 
-        tk.Label(self, text=self.par.etiqueta, anchor="w", bg=bg, fg=TEXTO, font=fuente(13)).grid(row=0, column=0, sticky="nw", pady=(px(6), 0))
+        self.etiqueta = tk.Label(self, text=self.par.etiqueta, anchor="w", bg=bg, fg=TEXTO, font=fuente(13))
+        self.etiqueta.grid(row=0, column=0, sticky="nw", pady=(px(6), 0))
         self.pista = tk.Canvas(self, width=px(100), height=px(self.ALTO), bg=bg, highlightthickness=0, takefocus=True, cursor="hand2")
         self.pista.grid(row=0, column=1, sticky="ew", padx=px(8))
         self._boton("−", -1).grid(row=0, column=2, sticky="n")
@@ -132,7 +136,21 @@ class Deslizador(tk.Frame):
         self.poner_valor(self.par.neutro)
 
     def _boton(self, simbolo: str, d: int) -> Boton:
-        return Boton(self, simbolo, lambda: self._paso(d, False), alto=32, ancho=32, tam=16, relleno=0)
+        b = Boton(self, simbolo, lambda: self._paso(d, False), alto=32, ancho=32, tam=16, relleno=0)
+        self._botones_pm.append(b)
+        return b
+
+    def activar(self, si: bool) -> None:
+        """Con ``False`` el deslizador se ve apagado y no responde (no se está editando ningún perfil)."""
+        if si == self.activado:
+            return
+        self.activado = si
+        self.etiqueta.configure(fg=TEXTO if si else TEXTO_SUAVE)
+        self.campo.configure(state="normal" if si else "disabled", disabledbackground=CAMPO, disabledforeground=TEXTO_SUAVE)
+        for b in self._botones_pm:
+            b.configure(state="normal" if si else "disabled")
+        self.pista.configure(cursor="hand2" if si else "arrow")
+        self._dibujar()
 
     def _borde_campo(self, enfocado: bool) -> None:
         c = self._marco_campo
@@ -168,6 +186,8 @@ class Deslizador(tk.Frame):
         self.texto.set(escala.formatear(self.parametro, self.valor, con_unidad=True))
 
     def _pedir(self, valor: float) -> None:
+        if not self.activado:
+            return
         valor = escala.limitar(self.parametro, valor)
         aplicado = self.al_cambiar(self.parametro, valor)
         self.poner_valor(valor if aplicado is None else aplicado)
@@ -267,6 +287,8 @@ class Deslizador(tk.Frame):
         xp = posicion_a_x(pos, ancho, marg)
         resaltado = self.preciso or self._arrastrando
         for radio, col in ((9, OLIVA), (8, FONDO_VENTANA), (6, ACENTO if resaltado else TEXTO)):
+            if not self.activado:
+                col = mezclar(FONDO_VENTANA, col, 0.4)  # apagado
             r = px(radio)
             c.create_oval(xp - r, y - r, xp + r, y + r, fill=col, outline="")
         if self.preciso:
@@ -473,23 +495,26 @@ class Panel:
         linea1.pack(fill="x")
         tit = tk.Frame(linea1, bg=fondo)
         tit.pack(side="left")
-        self.lbl_editando = TextoMixto(tit, " ", 13, TEXTO_SUAVE, 14, TEXTO, negrita2=True)
-        self.lbl_editando.pack(side="left")
+        self.lbl_editando = TextoMixto(tit, " ", 13, TEXTO_SUAVE, 14, TEXTO, negrita2=True)  # ya no se muestra (fase 10): la línea «Editando «X»» desaparece
         linea2 = tk.Frame(ed, bg=fondo)
         linea2.pack(fill="x", pady=(px(8), 0))
         # En la segunda línea: junto al título no cabe y ensancharía la ventana.
         self.lbl_sin_guardar = tk.Label(linea2, text="● sin guardar", bg=fondo, fg=AVISO, font=fuente(11))
         self.btns = {
+            "nuevo": Boton(linea1, "Nuevo perfil", self._nuevo_perfil, relleno=10),
+            "editar": Boton(linea1, "Editar", self._editar, relleno=10),
             "guardar": Boton(linea1, "Guardar", self._guardar, relleno=10),
             "como": Boton(linea1, "Guardar como…", self._guardar_como, relleno=10),
             "renombrar": Boton(linea1, "Renombrar", self._renombrar, relleno=10),
             "borrar": Boton(linea2, "Borrar", self._borrar),
             "descartar": Boton(linea2, "Descartar", self._descartar),
         }
-        for clave in ("renombrar", "como", "guardar"):
-            self.btns[clave].pack(side="right", padx=(px(8), 0))
-        self.btns["borrar"].pack(side="left")
-        self.btns["descartar"].pack(side="left", padx=(px(8), 0))
+        linea2.configure(height=self.btns["borrar"].winfo_reqheight())  # alto fijo = el de un botón: con o sin ellos la ventana no cambia de alto
+        linea2.pack_propagate(False)
+        self._modo_edicion: bool | None = None  # qué botones están a la vista (None: ninguno todavía); ver ``_mostrar_botones_edicion``
+        self.lbl_pista_edicion = tk.Label(  # la segunda línea no desaparece: así la ventana no cambia de alto al editar (I-13)
+            linea2, text="Pulsa «Nuevo perfil» o «Editar» para ajustar.", bg=fondo, fg=TEXTO_SUAVE, font=fuente(11), anchor="w",
+        )
 
         canales = tk.Frame(ed, bg=fondo)
         canales.pack(fill="x", pady=(px(12), 0))
@@ -524,7 +549,8 @@ class Panel:
         self.btn_ab.pack(fill="x")
         fila = tk.Frame(der, bg=FONDO_VENTANA)
         fila.pack(fill="x", pady=(px(10), 0))
-        Boton(fila, "Restablecer", self._restablecer).pack(side="left", fill="x", expand=True)
+        self.btn_restablecer = Boton(fila, "Restablecer", self._restablecer)
+        self.btn_restablecer.pack(side="left", fill="x", expand=True)
         self.btn_deshacer = Boton(fila, "Deshacer", self._deshacer)
         self.var_preciso = tk.BooleanVar(value=False)
         Casilla(der, "Modo preciso", self.var_preciso, self._preciso_cambiado).pack(anchor="w", pady=(px(10), 0))
@@ -873,20 +899,31 @@ class Panel:
         """Lo que cambia con cada movimiento de un deslizador (rápido)."""
         e = self.estado
         p = e.perfil_editado()
-        self.lbl_editando.configure(text=f"Editando «{recortar(self._fuente(14, True), p.nombre, self._ancho_nombre_editando())}»")
-        sin = e.sin_guardar(p.nombre)
+        self.lbl_editando.configure(text=f"Editando «{recortar(self._fuente(14, True), p.nombre, self._ancho_nombre_editando())}»")  # ya no se muestra (fase 10)
+        editando = e.editando is not None
+        self._mostrar_botones_edicion(editando)
+        sin = editando and e.sin_guardar(p.nombre)
         if sin:
             self.lbl_sin_guardar.pack(side="left", padx=px(12))
         else:
             self.lbl_sin_guardar.pack_forget()
         for clave, b in self.btns.items():
-            if p.es_normal:
-                activado = False
+            if clave == "nuevo":
+                activado = True
+            elif clave == "editar":
+                activado = e.puede_editar()
             elif clave in ("guardar", "descartar"):
                 activado = sin
             else:
-                activado = True
+                activado = editando and not p.es_normal
             b.configure(state="normal" if activado else "disabled")
+        # La zona de edición queda en gris hasta pulsar «Nuevo perfil» o «Editar» (Normal nunca se edita).
+        for d in self.deslizadores.values():
+            d.activar(editando)
+        self.chk_vincular.configure(state="normal" if editando else "disabled")
+        for b in self.btn_canal.values():
+            b.configure(state="normal" if editando else "disabled")
+        self.btn_restablecer.configure(state="normal" if editando else "disabled")
         try:
             rampa = color.construir_rampa_segura(p.ajuste)
         except color.ErrorColor:
@@ -897,6 +934,24 @@ class Panel:
         self._dibujar_barra(usado / limite)
         self.lbl_resumen.configure(text=e.resumen())
         self._refrescar_confirmaciones()
+
+    def _mostrar_botones_edicion(self, editando: bool) -> None:
+        """Sin editar: «Nuevo perfil» y «Editar». Editando: Guardar, Guardar como…, Renombrar, Borrar y Descartar."""
+        if editando == self._modo_edicion:
+            return
+        self._modo_edicion = editando
+        for b in self.btns.values():
+            b.pack_forget()
+        if editando:
+            for clave in ("renombrar", "como", "guardar"):
+                self.btns[clave].pack(side="right", padx=(px(8), 0))
+            self.btns["borrar"].pack(side="left")
+            self.btns["descartar"].pack(side="left", padx=(px(8), 0))
+            self.lbl_pista_edicion.pack_forget()
+        else:
+            for clave in ("nuevo", "editar"):
+                self.btns[clave].pack(side="right", padx=(px(8), 0))
+            self.lbl_pista_edicion.pack(side="left")
 
     def _dibujar_barra(self, fraccion: float) -> None:
         self._fraccion_margen = fraccion
@@ -1052,6 +1107,9 @@ class Panel:
         self.ctl.rampas_cambiaron()
 
     def _mover(self, parametro: str, valor: float) -> float:
+        if self.estado.editando is None:  # zona en gris: nada se ajusta sin «Nuevo perfil» o «Editar»
+            self.mensaje("Pulsa «Nuevo perfil» o «Editar» para ajustar.", TEXTO_SUAVE)
+            return self.estado.valor(parametro)
         res = self.estado.mover(parametro, valor, self.reloj())
         if res.tope:
             self.mensaje(f"Tope: {res.tope}")
@@ -1063,11 +1121,56 @@ class Panel:
         self._aplicar()
         return res.valor
 
+    def _salir_de_edicion(self) -> bool:
+        """Antes de cambiar de perfil mientras se edita: si hay cambios sin guardar se pregunta (Guardar, Descartar o Cancelar).
+        Devuelve ``False`` si se cancela. Sin cambios pendientes la edición simplemente termina."""
+        e = self.estado
+        if e.editando is None:
+            return True
+        if not e.sin_guardar(e.perfil_editado().nombre):
+            e.terminar_edicion()
+            return True
+        respuesta = self.preguntar_guardar()
+        if respuesta is None:
+            return False
+        if respuesta:
+            try:
+                e.guardar()
+            except (ErrorPerfil, color.ErrorColor) as err:
+                self._error(err)
+                return False
+            self.ctl.persistir()
+        else:
+            e.descartar()
+        return True
+
+    def _nuevo_perfil(self) -> None:
+        nombre = self.estado.nuevo_perfil()
+        self.refrescar()
+        self._aplicar()
+        self.mensaje(f"«{nombre}» nuevo, sin guardar. Ajusta y pulsa Guardar.", TEXTO_SUAVE)
+
+    def _editar(self) -> None:
+        if self.estado.editar():
+            self.refrescar()
+        else:
+            self.mensaje("«Normal» no se edita: pulsa «Nuevo perfil».", TEXTO_SUAVE)
+
     def _mirar(self, numero: int) -> None:
-        self.estado.mirar(numero)
+        e = self.estado
+        if e.editando is not None:  # otro monitor con otro perfil saca de la edición (con pregunta si hay cambios)
+            try:
+                distinto = _clave_perfil(e.perfil_de_monitor(numero).nombre) != e.editando
+            except StopIteration:
+                distinto = False
+            if distinto and not self._salir_de_edicion():
+                return
+        e.mirar(numero)
         self.refrescar()
 
     def _elegir_activo(self, nombre: str) -> None:
+        if not self._salir_de_edicion():
+            return
         try:
             self.estado.cambiar_activo(nombre)
         except ErrorPerfil as e:
@@ -1076,6 +1179,8 @@ class Panel:
         self._aplicar(persistir=True)
 
     def _cambiar_activo(self, delta: int) -> None:
+        if not self._salir_de_edicion():
+            return
         self.estado.mover_activo(delta)
         self.refrescar()
         self._aplicar(persistir=True)
@@ -1127,10 +1232,14 @@ class Panel:
         self._alternar_ab()
 
     def _clic_asignacion(self, valor: str) -> None:
+        if not self._salir_de_edicion():
+            return
         self.var_asignacion.set(valor)
         self._asignacion_cambiada()
 
     def _elegir_fijo(self, nombre: str) -> None:
+        if not self._salir_de_edicion():
+            return
         self.var_fijo.set(nombre)
         self._asignacion_cambiada()
 

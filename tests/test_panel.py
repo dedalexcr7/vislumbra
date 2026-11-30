@@ -257,6 +257,12 @@ def con_oscuro(p, estado):
     p.refrescar()
 
 
+def con_oscuro_editando(p, estado):
+    """«Oscuro» activo y pulsado «Editar»: sin eso la zona de edición está en gris (fase 10)."""
+    con_oscuro(p, estado)
+    p._editar()
+
+
 def visible(widget):
     return widget.winfo_manager() != ""
 
@@ -276,26 +282,97 @@ def test_el_panel_se_construye_con_tres_monitores_y_con_uno(montaje):
     assert p.raiz.title() == "Vislumbra"
 
 
-def test_normal_no_se_edita_y_sus_botones_estan_desactivados(montaje):
-    p, *_ = montaje
-    assert all(str(b.cget("state")) == "disabled" for b in p.btns.values())
-    assert str(p.chk_vincular.cget("state")) == "disabled"
+def test_normal_no_se_edita_y_la_zona_esta_en_gris(montaje):
+    p, estado, *_ = montaje
+    assert str(p.btns["nuevo"].cget("state")) == "normal" and str(p.btns["editar"].cget("state")) == "disabled"
+    assert visible(p.btns["nuevo"]) and visible(p.btns["editar"]) and not visible(p.btns["guardar"]) and not visible(p.btns["descartar"])
+    assert str(p.chk_vincular.cget("state")) == "disabled" and not p.btn_restablecer.cget("state") == "normal"
+    assert all(not d.activado for d in p.deslizadores.values())
 
 
-def test_mover_un_deslizador_desde_normal_crea_un_perfil_sin_guardar(montaje):
+def test_mover_un_deslizador_con_la_zona_en_gris_no_cambia_nada(montaje):
     p, estado, ctl, _ = montaje
+    p.deslizadores["gamma"]._pedir(1.4)  # el deslizador apagado ni llama al panel
+    assert estado.activo == "Normal" and ctl.rampas == 0 and not estado.sin_guardar()
+    assert p._mover("gamma", 1.4) == 1.0  # y si se llamara, el panel no ajusta Normal
+    assert estado.activo == "Normal" and estado.perfil_editado().ajuste == color.Ajuste() and "Nuevo perfil" in p.lbl_aviso.cget("text")
+    p.deslizadores["gamma"].campo.focus_force()
+    p.deslizadores["gamma"].texto.set("2,0")
+    p.deslizadores["gamma"]._desde_texto()
+    assert estado.activo == "Normal"
+
+
+def test_nuevo_perfil_empieza_neutro_sin_guardar_y_activa_la_edicion(montaje):
+    p, estado, ctl, _ = montaje
+    p._nuevo_perfil()
+    assert estado.activo == "Perfil 1" and ctl.rampas == 1 and estado.editando == "perfil 1"
+    assert all(d.activado for d in p.deslizadores.values()) and p.deslizadores["gamma"].texto.get() == "1,00"
+    assert not visible(p.btns["nuevo"]) and visible(p.btns["guardar"]) and visible(p.btns["descartar"]) and visible(p.btns["borrar"])
+    assert str(p.btns["guardar"].cget("state")) == "normal"  # un perfil nuevo siempre está sin guardar
     p.deslizadores["gamma"]._pedir(1.4)
-    assert estado.activo == "Perfil 1" and ctl.rampas == 1
-    assert p.lbl_editando.cget("text") == "Editando «Perfil 1»" and visible(p.lbl_sin_guardar)
+    assert visible(p.lbl_sin_guardar) and p.deslizadores["gamma"].texto.get() == "1,40"
     assert "Perfil 1" in list(p.combo_activo.cget("values")) and p.var_activo.get() == "Perfil 1"
-    assert "Normal" in p.lbl_aviso.cget("text") and p.deslizadores["gamma"].texto.get() == "1,40"
-    assert str(p.btns["guardar"].cget("state")) == "normal" and str(p.btns["borrar"].cget("state")) == "normal"
     assert "Perfil 1" in p.lbl_resumen.cget("text")
+
+
+def test_editar_un_perfil_propio_activa_la_zona_y_guardar_la_vuelve_a_poner_en_gris(montaje):
+    p, estado, *_ = montaje
+    con_oscuro(p, estado)
+    assert str(p.btns["editar"].cget("state")) == "normal" and not p.deslizadores["gamma"].activado
+    p._editar()
+    assert p.deslizadores["gamma"].activado and visible(p.btns["guardar"]) and not visible(p.btns["editar"])
+    p.deslizadores["gamma"]._pedir(2.0)
+    p._guardar()
+    assert not p.deslizadores["gamma"].activado and visible(p.btns["editar"]) and estado.editando is None
+
+
+def test_descartar_un_perfil_nuevo_deja_la_zona_en_gris_y_vuelve_a_normal(montaje):
+    p, estado, *_ = montaje
+    p._nuevo_perfil()
+    p._descartar()
+    assert estado.activo == "Normal" and estado.editando is None and not p.deslizadores["gamma"].activado
+    assert "Perfil 1" not in estado.nombres()
+
+
+def test_cambiar_de_perfil_editando_con_cambios_pregunta_y_cancelar_no_cambia_nada(montaje):
+    p, estado, ctl, _ = montaje
+    con_oscuro_editando(p, estado)
+    p.deslizadores["gamma"]._pedir(2.0)
+    p.preguntar_guardar = lambda: None  # Cancelar
+    p._cambiar_activo(+1)
+    assert estado.activo == "Oscuro" and estado.editando == "oscuro" and estado.sin_guardar("Oscuro")
+    p.preguntar_guardar = lambda: True  # Guardar
+    p._cambiar_activo(+1)
+    assert estado.activo != "Oscuro" and estado.editando is None and estado.conf.obtener("Oscuro").ajuste.r.gamma == 2.0
+    assert ctl.persistencias >= 1
+
+
+def test_cambiar_de_perfil_editando_con_descartar_o_sin_cambios(montaje):
+    p, estado, *_ = montaje
+    con_oscuro_editando(p, estado)
+    p.deslizadores["gamma"]._pedir(2.0)
+    p.preguntar_guardar = lambda: False  # Descartar
+    p._elegir_activo("Código")
+    assert estado.activo == "Código" and not estado.sin_guardar() and estado.conf.obtener("Oscuro").ajuste.r.gamma == 1.7
+    p._elegir_activo("Oscuro")
+    p._editar()
+    p.preguntar_guardar = lambda: pytest.fail("sin cambios pendientes no debe preguntar")
+    p._cambiar_activo(+1)
+    assert estado.editando is None
+
+
+def test_mirar_otro_monitor_con_el_mismo_perfil_no_saca_de_la_edicion(montaje):
+    p, estado, *_ = montaje
+    con_oscuro_editando(p, estado)
+    p.deslizadores["gamma"]._pedir(2.0)
+    p.preguntar_guardar = lambda: pytest.fail("el mismo perfil: no se sale de la edición")
+    p._mirar(3)
+    assert estado.editando == "oscuro"
 
 
 def test_el_campo_numerico_la_rueda_y_el_doble_clic_llegan_al_estado(montaje):
     p, estado, ctl, _ = montaje
-    con_oscuro(p, estado)
+    con_oscuro_editando(p, estado)
     d = p.deslizadores["gamma"]
     d.texto.set("2,0")
     d._desde_texto()
@@ -308,7 +385,7 @@ def test_el_campo_numerico_la_rueda_y_el_doble_clic_llegan_al_estado(montaje):
 
 def test_el_tope_se_muestra_y_deja_el_deslizador_donde_quedo(montaje):
     p, estado, *_ = montaje
-    con_oscuro(p, estado)
+    con_oscuro_editando(p, estado)
     p.deslizadores["temperatura"]._pedir(3300.0)
     p.deslizadores["brillo"]._pedir(-45.0)
     assert "Tope" in p.lbl_aviso.cget("text") and "Windows" in p.lbl_aviso.cget("text")
@@ -340,11 +417,12 @@ def test_las_pestanas_cambian_el_monitor_mirado_y_el_perfil_fijo(montaje):
 
 def test_guardar_guardar_como_renombrar_y_borrar(montaje):
     p, estado, ctl, _ = montaje
-    con_oscuro(p, estado)
+    con_oscuro_editando(p, estado)
     p.deslizadores["gamma"]._pedir(2.0)
     assert visible(p.lbl_sin_guardar)
     p._guardar()
     assert not visible(p.lbl_sin_guardar) and estado.conf.obtener("Oscuro").ajuste.r.gamma == 2.0 and ctl.persistencias == 1
+    p._editar()  # guardar termina la edición: para seguir ajustando hay que volver a pulsar «Editar»
     p.deslizadores["gamma"]._pedir(2.5)
     p.preguntar_texto = lambda t, m, i: "Variante"
     p._guardar_como()
@@ -374,7 +452,7 @@ def test_los_nombres_no_validos_se_muestran_como_error(montaje):
 
 def test_vincular_con_canales_distintos_pide_confirmacion(montaje):
     p, estado, *_ = montaje
-    con_oscuro(p, estado)
+    con_oscuro_editando(p, estado)
     p.var_vinculado.set(False)
     p._vincular_cambiado()
     assert not estado.perfil_editado().vinculado and all(visible(b) for b in p.btn_canal.values())
@@ -410,7 +488,7 @@ def test_ab_activo_y_espacio(montaje):
 
 def test_ajuste_fuerte_banner_mantener_y_reversion(montaje):
     p, estado, ctl, reloj = montaje
-    con_oscuro(p, estado)
+    con_oscuro_editando(p, estado)
     p.deslizadores["gamma"]._pedir(3.5)
     assert visible(p.marco_fuerte) and "10 s" in p.lbl_fuerte.cget("text")
     reloj.t += 4
@@ -461,13 +539,14 @@ def test_los_mensajes_caducan(montaje):
 def test_confirmar_salida(montaje):
     p, estado, ctl, _ = montaje
     assert p.confirmar_salida() is True  # nada sin guardar: no pregunta
-    con_oscuro(p, estado)
+    con_oscuro_editando(p, estado)
     p.deslizadores["gamma"]._pedir(2.0)
     p.preguntar_guardar = lambda: None  # Cancelar
     assert p.confirmar_salida() is False and estado.sin_guardar()
     p.preguntar_guardar = lambda: True  # Guardar
     assert p.confirmar_salida() is True and not estado.sin_guardar() and ctl.persistencias == 1
     assert estado.conf.obtener("Oscuro").ajuste.r.gamma == 2.0
+    p._editar()
     p.deslizadores["gamma"]._pedir(3.0)
     p.preguntar_guardar = lambda: False  # Descartar
     assert p.confirmar_salida() is True and not estado.sin_guardar() and estado.conf.obtener("Oscuro").ajuste.r.gamma == 2.0
@@ -485,7 +564,7 @@ def test_ocultar_mostrar_y_cerrar_con_la_x(montaje):
 
 def test_la_curva_y_el_margen_se_actualizan(montaje):
     p, estado, *_ = montaje
-    con_oscuro(p, estado)
+    con_oscuro_editando(p, estado)
     antes = p.lbl_margen.cget("text")
     assert "Margen de Windows" in antes and "de 50 %" in antes
     p.deslizadores["gamma"]._pedir(3.0)
@@ -614,6 +693,7 @@ def test_refrescar_no_recrea_las_pestanas_de_monitor(montaje):
 
 def test_las_pestanas_actualizadas_en_su_sitio_muestran_el_perfil_y_la_seleccion(montaje):
     p, estado, _, _ = montaje
+    p._nuevo_perfil()
     p.deslizadores["brillo"]._pedir(5.0)
     subtitulos = [[w.cget("text") for w in t.winfo_children() if isinstance(w, tk.Label)] for t in pestanas(p)]
     assert [s[1] for s in subtitulos] == ["Perfil 1 (activo)"] * 3
@@ -1240,6 +1320,7 @@ def test_el_grafico_solo_se_repinta_si_cambia_la_forma(montaje):
     img = g._imagen
     p.refrescar()
     assert g._imagen is img  # misma forma: ni redibuja ni crea otra imagen
+    p._nuevo_perfil()
     p.deslizadores["brillo"]._pedir(5.0)
     assert g._imagen is not img
 
@@ -1376,3 +1457,23 @@ def test_soltar_sin_mover_no_reconstruye_ni_guarda(montaje, area_grande):
     p._agarre_inicio(SimpleNamespace(x_root=10, y_root=10))
     p._agarre_fin(None)
     assert p.marco is marco and guardados == []
+
+
+@pytest.mark.parametrize("porcentaje", [100, 125, 150])
+def test_entrar_y_salir_de_la_edicion_no_cambia_el_alto_de_la_ventana(montaje, area_grande, porcentaje):
+    antes = widgets._ESCALA
+    try:
+        p, estado, _, _ = montaje
+        estado.poner_tamano_interfaz(porcentaje)
+        p.aplicar_tamano() if porcentaje != 100 else None  # se reconstruye a esa escala: los botones se miden con ella
+        con_oscuro(p, estado)
+        p.raiz.update_idletasks()
+        gris = p.raiz.winfo_reqheight()
+        p._editar()
+        p.raiz.update_idletasks()
+        assert abs(p.raiz.winfo_reqheight() - gris) <= 2  # la segunda línea no aparece ni desaparece (I-13)
+        p._descartar()
+        p.raiz.update_idletasks()
+        assert abs(p.raiz.winfo_reqheight() - gris) <= 2
+    finally:
+        widgets._ESCALA = antes
