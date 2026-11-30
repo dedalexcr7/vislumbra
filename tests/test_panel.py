@@ -1242,3 +1242,43 @@ def test_el_grafico_solo_se_repinta_si_cambia_la_forma(montaje):
     assert g._imagen is img  # misma forma: ni redibuja ni crea otra imagen
     p.deslizadores["brillo"]._pedir(5.0)
     assert g._imagen is not img
+
+
+# --- Tamaño de la interfaz: se reconstruye al cerrar Ajustes (fase 10, etapa 3) ---------------------------------------
+def test_aplicar_tamano_sin_cambios_no_hace_nada(montaje):
+    p, estado, _, _ = montaje
+    marco = p.marco
+    assert p.aplicar_tamano() is False and p.marco is marco
+
+
+def test_aplicar_tamano_reconstruye_con_la_escala_nueva_y_conserva_el_estado(montaje):
+    p, estado, _, _ = montaje
+    antes = widgets._ESCALA
+    try:
+        base = widgets._ESCALA
+        con_oscuro(p, estado)
+        marco, ancho_100 = p.marco, widgets.px(10)
+        estado.poner_tamano_interfaz(150)
+        assert p.aplicar_tamano() is True
+        assert p.marco is not marco and not marco.winfo_exists()
+        assert widgets._ESCALA == pytest.approx(base * 1.5) and widgets.px(10) != ancho_100
+        p.raiz.update_idletasks()
+        assert p.var_activo.get() == "Oscuro" and len(pestanas(p)) == 3  # el perfil activo y las pestañas siguen ahí
+        assert p.raiz.winfo_reqwidth() >= widgets.px(p.ANCHO) - 2
+        assert float(p.raiz.attributes("-alpha")) == 1.0  # no queda invisible
+        estado.poner_tamano_interfaz(100)
+        assert p.aplicar_tamano() is True and widgets._ESCALA == pytest.approx(base)
+    finally:
+        widgets._ESCALA = antes
+
+
+def test_cerrar_ajustes_aplica_el_tamano(montaje):
+    p, estado, _, _ = montaje
+    antes = widgets._ESCALA
+    try:
+        p.abrir_dialogo_ajustes = lambda *a, **kw: estado.poner_tamano_interfaz(125)  # el diálogo cambia el ajuste y se cierra
+        marco = p.marco
+        p.abrir_ajustes()
+        assert p.marco is not marco and p._tamano_aplicado == 125
+    finally:
+        widgets._ESCALA = antes

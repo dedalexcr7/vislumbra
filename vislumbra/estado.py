@@ -23,7 +23,7 @@ from typing import Protocol
 from . import color, escala
 from .atajos import Atajos, Combinacion, ErrorAtajo
 from .color import Ajuste, ErrorColor, Rampa
-from .perfiles import MAX_NOMBRE_MONITOR, NORMAL, Configuracion, ErrorPerfil, Perfil, PerfilNoEncontrado, _clave
+from .perfiles import MAX_NOMBRE_MONITOR, NORMAL, TAMANOS_INTERFAZ, Configuracion, ErrorPerfil, Perfil, PerfilNoEncontrado, _clave
 from .programas import (
     ALCANCE_ACTIVO, ALCANCE_VENTANA, Asociacion, ErrorPrograma, clave_de_alcance, normalizar_alcance, normalizar_exe,
 )
@@ -94,6 +94,7 @@ class Estado:
         self.atajos: Atajos = conf.atajos.copia()  # atajos globales (se editan en el diálogo «Atajos…»)
         self.actualizaciones_al_abrir: bool = conf.actualizaciones_al_abrir  # casilla de Ajustes
         self.apagado_multiple: bool = conf.apagado_multiple  # casilla de Ajustes → Avanzado: ¿está activo el atajo de apagar las demás?
+        self.tamano_interfaz: int = conf.tamano_interfaz  # Ajustes → General: % que multiplica la escala de Windows
         self._sobre: dict[str, tuple[str, str]] = {}  # clave de monitor -> (programa, perfil) puesto por un programa
         self.programa_global: str | None = None  # el programa que cambió el perfil activo, si lo hay
         self._trabajo: dict[str, Perfil] = {}  # copias con cambios sin guardar, por nombre
@@ -362,6 +363,12 @@ class Estado:
         if not isinstance(valor, bool):
             raise TypeError("la casilla debe ser verdadero o falso.")
         self.apagado_multiple = valor
+
+    def poner_tamano_interfaz(self, porcentaje: int) -> None:
+        """«Tamaño de la interfaz» de Ajustes (se guarda con ``persistir``; el panel lo aplica al cerrar Ajustes)."""
+        if isinstance(porcentaje, bool) or porcentaje not in TAMANOS_INTERFAZ:
+            raise ValueError(f"tamaño de interfaz no admitido: {porcentaje!r}.")
+        self.tamano_interfaz = porcentaje
 
     def restaurar_atajos(self) -> list[str]:
         """Pone los atajos de las acciones en sus valores por defecto (los de perfil no se tocan)."""
@@ -790,5 +797,6 @@ class Estado:
             atajos=self._atajos_guardables(guardado),
             actualizaciones_al_abrir=self.actualizaciones_al_abrir,
             apagado_multiple=self.apagado_multiple,
+            tamano_interfaz=self.tamano_interfaz,
             monitores_visibles={k: dict(v) for k, v in self._visibles.items()},
         )

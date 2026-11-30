@@ -837,6 +837,17 @@ def test_el_ajuste_del_apagado_multiple_se_guarda_y_exige_un_booleano():
         est.poner_apagado_multiple("sí")
 
 
+def test_el_tamano_de_la_interfaz_se_guarda_y_solo_admite_los_valores_de_la_lista():
+    est = Estado(configuracion(), [Mon(1, "m-1", True)])
+    assert est.tamano_interfaz == 100
+    est.poner_tamano_interfaz(150)
+    assert est.conf_persistible().tamano_interfaz == 150
+    for malo in (90, 300, True, "150"):
+        with pytest.raises(ValueError):
+            est.poner_tamano_interfaz(malo)
+    assert est.tamano_interfaz == 150
+
+
 # --- Nombres y lugares fijos de los monitores -----------------------------------------------------------------------------------------
 def test_cada_monitor_tiene_un_numero_fijo_que_no_cambia_al_apagar_otro():
     est = Estado(configuracion(), [Mon(1, "m-1"), Mon(2, "m-2", True), Mon(3, "m-3")])

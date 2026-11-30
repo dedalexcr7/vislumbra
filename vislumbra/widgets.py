@@ -49,13 +49,17 @@ CASILLA_BORDE = "#8c8a7c"
 _ESCALA = 1.0
 
 
-def fijar_escala(raiz: tk.Misc) -> float:
-    """Toma la escala de pantalla (DPI / 96) de Tk; ``px()`` la aplica a todas las medidas."""
+def fijar_escala(raiz: tk.Misc, porcentaje: int = 100) -> float:
+    """Toma la escala de pantalla (DPI / 96) de Tk y la multiplica por ``porcentaje`` / 100 («Tamaño de la interfaz» de Ajustes).
+
+    ``px()`` la aplica a todas las medidas.
+    """
     global _ESCALA
     try:
-        _ESCALA = max(1.0, raiz.winfo_fpixels("1i") / 96.0)
+        base = max(1.0, raiz.winfo_fpixels("1i") / 96.0)
     except tk.TclError:
-        _ESCALA = 1.0
+        base = 1.0
+    _ESCALA = base * max(1, porcentaje) / 100.0
     return _ESCALA
 
 

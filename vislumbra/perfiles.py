@@ -123,6 +123,7 @@ def _perfil_de_json(d) -> Perfil:
     return Perfil(nombre, Ajuste(leidos["r"], leidos["g"], leidos["b"], temperatura), vinculado)
 
 MAX_NOMBRE_MONITOR = 24  # caracteres del nombre que el usuario pone a un monitor
+TAMANOS_INTERFAZ = (100, 125, 150, 200)  # % que multiplica la escala de Windows; 100 = tal como la da Windows
 
 
 @dataclass
@@ -136,6 +137,7 @@ class Configuracion:
     atajos: Atajos = field(default_factory=Atajos.por_defecto)  # atajos de teclado globales
     actualizaciones_al_abrir: bool = False  # casilla de Ajustes: buscar versión nueva al abrir la app (desmarcada por defecto)
     apagado_multiple: bool = False  # casilla de Ajustes → Avanzado: activa el atajo de apagar las demás pantallas (desmarcada por defecto)
+    tamano_interfaz: int = 100  # Ajustes → General: % que multiplica la escala de Windows (uno de ``TAMANOS_INTERFAZ``)
     monitores_visibles: dict[str, dict] = field(default_factory=dict)  # clave -> {"numero": n, "nombre": ""}: cómo se llama cada monitor y su lugar
     avisos_lectura: list[str] = field(default_factory=list, repr=False, compare=False)  # lo que se descartó al leer
 
@@ -281,7 +283,10 @@ class Configuracion:
             "perfil_activo": self.perfil_activo,
             "programas": [{"exe": a.exe, "perfil": a.perfil, "alcance": a.alcance} for a in self.programas],
             "atajos": self.atajos.a_json(),
-            "ajustes": {"actualizaciones_al_abrir": self.actualizaciones_al_abrir, "apagado_multiple": self.apagado_multiple},
+            "ajustes": {
+                "actualizaciones_al_abrir": self.actualizaciones_al_abrir, "apagado_multiple": self.apagado_multiple,
+                "tamano_interfaz": self.tamano_interfaz,
+            },
             "monitores": {
                 k: ({"asignacion": ASIGNACION_ACTIVO} if v is None
                     else {"asignacion": ASIGNACION_FIJO, "perfil": v})
@@ -350,6 +355,12 @@ class Configuracion:
                 conf.actualizaciones_al_abrir, conf.apagado_multiple = valor, multiple
             else:
                 conf.avisos_lectura.append("«ajustes» del archivo de configuración no es válido: se usan los valores por defecto.")
+            if isinstance(ajustes, dict) and "tamano_interfaz" in ajustes:  # opcional: un archivo antiguo no lo trae
+                tamano = ajustes["tamano_interfaz"]
+                if isinstance(tamano, int) and not isinstance(tamano, bool) and tamano in TAMANOS_INTERFAZ:
+                    conf.tamano_interfaz = tamano
+                else:
+                    conf.avisos_lectura.append("El tamaño de la interfaz del archivo de configuración no es válido: se usa el de Windows (100 %).")
         return conf
 
 

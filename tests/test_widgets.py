@@ -20,6 +20,18 @@ def test_mezclar_y_degradado():
     assert widgets.degradado(paradas, 1.0) == paradas[2] and widgets.degradado(paradas, 7) == paradas[2]
 
 
+def test_fijar_escala_multiplica_la_de_windows_por_el_porcentaje(ventana):
+    antes = widgets._ESCALA
+    try:
+        base = widgets.fijar_escala(ventana)
+        assert base >= 1.0
+        assert widgets.fijar_escala(ventana, 150) == pytest.approx(base * 1.5)
+        assert widgets.px(10) == round(10 * base * 1.5)
+        assert widgets.fijar_escala(ventana, 100) == pytest.approx(base)
+    finally:
+        widgets._ESCALA = antes
+
+
 def test_nueva_posicion_mueve_la_ventana_lo_mismo_que_el_raton():
     assert widgets.nueva_posicion((100, 50), (400, 300), (430, 290)) == (130, 40)
     assert widgets.nueva_posicion((100, 50), (400, 300), (400, 300)) == (100, 50)

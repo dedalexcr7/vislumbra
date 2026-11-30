@@ -375,7 +375,8 @@ class Panel:
         self._botones_fijos: dict[str, Boton] = {}  # perfil -> botón de la lista de perfiles fijos
         self._nombres_fijos: tuple[str, ...] | None = None  # perfiles con los que se construyó esa lista
         self._fuentes: dict[tuple, tkfont.Font] = {}
-        fijar_escala(raiz)
+        self._tamano_aplicado = estado.tamano_interfaz  # % de «Tamaño de la interfaz» con el que está construida la ventana
+        fijar_escala(raiz, self._tamano_aplicado)
         self._construir()
         self.refrescar()
         self.raiz.after(250, self._tick)
@@ -624,7 +625,33 @@ class Panel:
             inicio_activo=getattr(c, "menu_inicio_activo", lambda: False),
             poner_inicio=getattr(c, "poner_menu_inicio", lambda activar: "no está disponible en esta versión"),
         )
+        self.aplicar_tamano()  # «Tamaño de la interfaz» (Ajustes → General): se reconstruye con el diálogo ya cerrado
         self.refrescar()  # Ajustes → Avanzado puede haber mostrado u ocultado la casilla «Solo la principal»
+
+    def aplicar_tamano(self) -> bool:
+        """Si «Tamaño de la interfaz» cambió, vuelve a construir la ventana con la escala nueva (Windows × porcentaje).
+
+        Los diálogos y menús que se abran después usan ``px()`` y salen ya a la escala nueva. Se hace con la ventana
+        invisible para que no se vea cómo se redibuja. Devuelve ``True`` si hubo cambio.
+        """
+        nuevo = self.estado.tamano_interfaz
+        if nuevo == self._tamano_aplicado:
+            return False
+        r = self.raiz
+        alfa = float(r.attributes("-alpha"))
+        r.attributes("-alpha", 0.0)
+        try:
+            self._tamano_aplicado = nuevo
+            fijar_escala(r, nuevo)
+            self.marco.destroy()
+            self._pestanas, self._casillas, self._estructura_pestanas = {}, {}, ()
+            self._botones_fijos, self._nombres_fijos, self._fuentes = {}, None, {}
+            self._construir()
+            self.refrescar()
+            r.update_idletasks()
+        finally:
+            r.attributes("-alpha", alfa)
+        return True
 
     # -- diálogos --------------------------------------------------------------------------------------------------------------
     def _preguntar_texto(self, titulo: str, mensaje: str, inicial: str) -> str | None:

@@ -706,6 +706,15 @@ def test_avanzado_tiene_la_casilla_del_atajo_de_apagado_multiple_con_su_explicac
     assert "Atajos de teclado" in texto  # explica dónde aparece al activarlo
 
 
+def test_general_tiene_el_tamano_de_la_interfaz_y_lo_guarda(ajustes):
+    a = ajustes()
+    assert a.d.combo_tamano.master is a.d.secciones["general"] and a.d.var_tamano.get() == "100 %"
+    assert list(a.d.combo_tamano.cget("values")) == ["100 %", "125 %", "150 %", "200 %"]
+    a.d.var_tamano.set("150 %")
+    a.d._tamano_cambiado()
+    assert a.estado.tamano_interfaz == 150 and len(a.cambios) >= 1
+
+
 def test_la_casilla_del_apagado_multiple_se_guarda_y_avisa_a_la_app(ajustes):
     a = ajustes()
     a.d.chk_multiple._pulsar(None)

@@ -395,7 +395,7 @@ def test_la_casilla_de_actualizaciones_va_desmarcada_y_se_guarda_de_ida_y_vuelta
     ruta = tmp_path / "config.json"
     conf.actualizaciones_al_abrir = True
     perfiles.guardar_en(conf, ruta)
-    assert json.loads(ruta.read_text(encoding="utf-8"))["ajustes"] == {"actualizaciones_al_abrir": True, "apagado_multiple": False}
+    assert json.loads(ruta.read_text(encoding="utf-8"))["ajustes"] == {"actualizaciones_al_abrir": True, "apagado_multiple": False, "tamano_interfaz": 100}
     leida, avisos = perfiles.cargar(ruta)
     assert leida.actualizaciones_al_abrir is True and avisos == []
 
@@ -471,3 +471,34 @@ def test_un_archivo_sin_nombres_de_monitores_sigue_valiendo_y_lo_ilegible_se_ign
     leida, avisos = perfiles.cargar(ruta)
     assert set(leida.monitores_visibles) == {"ok", "largo"} and len(leida.monitores_visibles["largo"]["nombre"]) == perfiles.MAX_NOMBRE_MONITOR
     assert len(avisos) == 2
+
+
+# --- Tamaño de la interfaz (fase 10, etapa 3) -----------------------------------------------------------------
+def test_el_tamano_de_la_interfaz_va_al_100_y_se_guarda_de_ida_y_vuelta(tmp_path, conf):
+    assert conf.tamano_interfaz == 100
+    ruta = tmp_path / "config.json"
+    conf.tamano_interfaz = 150
+    perfiles.guardar_en(conf, ruta)
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.tamano_interfaz == 150 and avisos == []
+
+
+def test_un_archivo_sin_tamano_de_interfaz_se_lee_igual(tmp_path, conf):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(conf, ruta)
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    datos["ajustes"] = {"actualizaciones_al_abrir": True, "apagado_multiple": True}  # como lo escribió la 1.3.0
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.tamano_interfaz == 100 and leida.apagado_multiple is True and leida.actualizaciones_al_abrir is True and avisos == []
+
+
+@pytest.mark.parametrize("valor", [90, 300, "150", True, None, 125.5])
+def test_un_tamano_de_interfaz_no_valido_se_ignora_con_aviso_sin_perder_el_resto(tmp_path, conf, valor):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(conf, ruta)
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    datos["ajustes"] = {"actualizaciones_al_abrir": True, "apagado_multiple": True, "tamano_interfaz": valor}
+    ruta.write_text(json.dumps(datos), encoding="utf-8")
+    leida, avisos = perfiles.cargar(ruta)
+    assert leida.tamano_interfaz == 100 and leida.apagado_multiple is True and any("tamaño de la interfaz" in a for a in avisos)

@@ -19,7 +19,7 @@ from .atajos import ACCIONES as ACCIONES_ATAJOS
 from .atajos import ETIQUETAS as ETIQUETAS_ATAJOS
 from .atajos import ETIQUETAS_AVISO, PERFIL as PERFIL_ATAJO, ErrorAtajo, combinacion as combinacion_de, tecla_de_vk
 from .estado import Estado
-from .perfiles import ErrorPerfil
+from .perfiles import TAMANOS_INTERFAZ, ErrorPerfil
 from .programas import ALCANCE_ACTIVO, ALCANCE_VENTANA, alcance_de_monitor, clave_de_alcance
 from .widgets import (
     ACENTO, AVISO, PELIGRO, TEXTO_SUAVE, BORDE_BOTON, BORDE_VENTANA, CABECERA, CAMPO, FONDO_VENTANA, LINEA, PISTA, TEXTO, Boton, CampoRedondo, Casilla, ItemLateral, Selector, Tarjeta,
@@ -677,6 +677,14 @@ class DialogoAjustes(Dialogo):
         self.chk_inicio.pack(anchor="w")
         self.lbl_inicio = tk.Label(m, text="", bg=FONDO_VENTANA, fg=PELIGRO, font=fuente(11), anchor="w", justify="left", wraplength=ancho)
         self.lbl_inicio.pack(fill="x")
+        self._subtitulo(m, "Tamaño de la interfaz")
+        self._descripcion(
+            m, "Agranda el panel y las ventanas multiplicando la escala de Windows (100 % es tal como la da Windows). "
+               "Se aplica al cerrar Ajustes.", ancho,
+        )
+        self.var_tamano = tk.StringVar(master=self, value=f"{self.estado.tamano_interfaz} %")
+        self.combo_tamano = Selector(m, self.var_tamano, [f"{n} %" for n in TAMANOS_INTERFAZ], tam=12, comando=self._tamano_cambiado)
+        self.combo_tamano.pack(anchor="w")
         return m
 
     def _seccion_avanzado(self) -> tk.Frame:
@@ -938,6 +946,11 @@ class DialogoAjustes(Dialogo):
     def _multiple_cambiado(self) -> None:
         """Casilla del atajo de apagado múltiple: al guardarse, la app lo registra o lo libera en Windows."""
         self.estado.poner_apagado_multiple(bool(self.var_multiple.get()))
+        self._al_cambiar()
+
+    def _tamano_cambiado(self) -> None:
+        """«Tamaño de la interfaz»: se guarda ya; el panel se reconstruye cuando se cierra Ajustes (``Panel.aplicar_tamano``)."""
+        self.estado.poner_tamano_interfaz(int(self.var_tamano.get().split()[0]))
         self._al_cambiar()
 
     def _inicio_cambiado(self) -> None:
