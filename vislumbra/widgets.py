@@ -511,7 +511,15 @@ class TextoMixto(tk.Canvas):
 
 # --- Logo ----------------------------------------------------------------------------------------------
 def dibujar_logo(c: tk.Canvas, lado: int = 16) -> None:
-    """Glifo del logo (los tres polígonos del SVG de la maqueta, en un lienzo de 24 × 24)."""
+    """El logo del autor: la misma imagen que la bandeja y el ``.ico`` (``dibujo.glifo``, del tamaño más cercano a la escala).
+
+    Si faltan los archivos se dibujan los tres polígonos del SVG de la maqueta, en un lienzo de 24 × 24.
+    """
+    png = dibujo.glifo(px(lado))
+    if png is not None:
+        c._glifo = tk.PhotoImage(master=c, data=dibujo.a_base64(png))  # el widget guarda la imagen: si Python la recoge, Tk la pierde
+        c.create_image(0, 0, image=c._glifo, anchor="nw")
+        return
     k = px(lado) / 24
     formas = (
         (((3, 3), (11, 3), (11, 6), (6, 6), (6, 11), (3, 11)), "#d8c9a0"),

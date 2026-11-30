@@ -13,10 +13,13 @@ import base64
 import io
 from collections.abc import Sequence
 from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 SOBREMUESTREO = 4  # se dibuja a 4× y se reduce
+ICONOS = Path(__file__).resolve().parents[1] / "assets" / "iconos"  # los mismos que la bandeja (en el .exe, bajo _internal)
+LADOS_GLIFO = (16, 24, 32, 48, 64)
 
 
 def rgb(c: str) -> tuple[int, int, int]:
@@ -117,6 +120,29 @@ def curva(
     return _png(_reducir(grande, lado, lado))
 
 
+@lru_cache(maxsize=16)
+def glifo(lado: int, carpeta: Path = ICONOS) -> bytes | None:
+    """El logo del autor (el mismo ``glifo-<N>.png`` de la bandeja y del ``.ico``) a ``lado`` px; ``None`` si faltan los archivos.
+
+    Se parte del tamaño exacto si existe o del **más cercano por encima** y se reduce; solo si no hay ninguno mayor
+    se agranda el más grande que haya.
+    """
+    mayores = [n for n in LADOS_GLIFO if n >= lado]
+    menores = [n for n in reversed(LADOS_GLIFO) if n < lado]
+    for n in (lado, *mayores, *menores):
+        ruta = carpeta / f"glifo-{n}.png"
+        if ruta.is_file():
+            try:
+                with Image.open(ruta) as original:
+                    imagen = original.convert("RGBA")
+            except OSError:
+                continue
+            if imagen.size != (lado, lado):
+                imagen = imagen.resize((lado, lado), Image.LANCZOS)
+            return _png(imagen)
+    return None
+
+
 def trazos_de(curvas: Sequence[tuple[str, Sequence[tuple[float, float]]]]) -> tuple[tuple[str, tuple[tuple[float, float], ...]], ...]:
     """Pasa las curvas a una clave hashable (coordenadas a 0,05 px: lo que no se ve no rompe la caché)."""
     return tuple((c, tuple((round(x * 20) / 20, round(y * 20) / 20) for x, y in pts)) for c, pts in curvas)
@@ -125,3 +151,4 @@ def trazos_de(curvas: Sequence[tuple[str, Sequence[tuple[float, float]]]]) -> tu
 def vaciar_cache() -> None:
     casilla.cache_clear()
     curva.cache_clear()
+    glifo.cache_clear()

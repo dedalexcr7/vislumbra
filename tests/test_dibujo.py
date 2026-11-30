@@ -89,3 +89,26 @@ def test_trazos_de_redondea_para_que_la_cache_no_se_rompa_por_ruido():
 def test_base64_es_un_png_valido():
     import base64
     assert base64.b64decode(dibujo.a_base64(_curva())).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("lado", [16, 20, 24, 30, 32, 40, 64])
+def test_el_glifo_sale_del_tamano_pedido_desde_el_icono_de_la_bandeja(lado):
+    img = _abrir(dibujo.glifo(lado))
+    assert img.size == (lado, lado)
+
+
+def test_el_glifo_exacto_es_el_mismo_archivo_de_la_bandeja():
+    from vislumbra import tray
+
+    original = tray.cargar_icono(True, 24).convert("RGBA")
+    assert _abrir(dibujo.glifo(24)).tobytes() == original.tobytes()
+
+
+def test_el_glifo_solo_agranda_si_no_hay_uno_mayor(tmp_path):
+    Image.new("RGBA", (16, 16), (255, 0, 0, 255)).save(tmp_path / "glifo-16.png")
+    assert dibujo.glifo(32, tmp_path) is not None  # no hay 32 ni más grande: parte de uno menor
+    assert _abrir(dibujo.glifo(32, tmp_path)).size == (32, 32)
+
+
+def test_el_glifo_sin_archivos_da_none(tmp_path):
+    assert dibujo.glifo(16, tmp_path) is None

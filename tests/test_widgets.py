@@ -95,7 +95,17 @@ def test_texto_mixto_parte_el_texto_y_devuelve_el_completo(ventana):
     assert lados._partes() == ("sin separador", "") and len(lados.find_all()) == 1
 
 
-def test_dibujar_logo_pone_tres_formas(ventana):
+def test_dibujar_logo_usa_la_imagen_del_logo_de_la_bandeja(ventana):
+    c = tk.Canvas(ventana)
+    widgets.dibujar_logo(c)
+    (item,) = c.find_all()
+    assert c.type(item) == "image"
+    assert c._glifo.width() == c._glifo.height() == widgets.px(16)
+    c.destroy()
+
+
+def test_dibujar_logo_sin_archivos_cae_a_los_poligonos(ventana, monkeypatch):
+    monkeypatch.setattr(widgets.dibujo, "glifo", lambda lado: None)
     c = tk.Canvas(ventana)
     widgets.dibujar_logo(c)
     assert len(c.find_all()) == 3
