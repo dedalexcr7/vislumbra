@@ -19,7 +19,7 @@ Una app **gratuita** de Windows 11 sencilla para ajustar la imagen de la pantall
 | Perfiles | Los crea el usuario; la app solo incluye «Normal» (neutro). Ver sección «Perfiles» |
 | Precisión | Requisito clave: control fino y **modo preciso**. Ver sección «Control fino» |
 | Enfoque de riesgo | Empezar con lo sencillo y seguro; lo avanzado solo si hace falta y con OK |
-| Repositorio | GitHub, **privado** al principio; se hará público cuando el usuario lo decida |
+| Repositorio | GitHub, **público** (decisión del autor; releases con actualización automática). `main` protegida: pull request con 1 aprobación |
 | Registro | `REGISTRO.md`, una entrada por sesión |
 
 Aclaración sobre anticheat: el cambio de gamma es del sistema, no se inyecta en el juego. Se cree que Tarkov usa BattlEye, pero no está verificado; la decisión de usarla es del usuario.
@@ -131,7 +131,7 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
 
 - **Fase 10 – Interfaz, edición opcional, escalado, temas y GitHub** (plan aprobado: `docs/plan-fase-10.md`; medidas en `docs/medidas-interfaz.md`; la fase 9, apagar y encender pantallas, está en `docs/plan-fase-9.md`):
   - Etapas: línea base y maqueta del tema; pulido visual (casilla, curva, pestaña) con Pillow y caché; icono único; tamaño de la interfaz; **edición opcional** («Normal» nunca se edita; «Nuevo perfil» y «Editar»; el perfil activo arranca en «Normal» más los monitores fijos); temas (el actual idéntico y «Atardecer» beta); GitHub profesional.
-  - **Reglas:** sin tocar la lógica de pantalla; cada etapa se mide antes y después; nada de trabajo con el panel oculto ni de efectos que pesen; **ninguna consulta de fondo a más de 1,5 s**; la optimización de consumo (3,5 % de un núcleo en reposo, medido) se aplaza al final; el repositorio sigue privado.
+  - **Reglas:** sin tocar la lógica de pantalla; cada etapa se mide antes y después; nada de trabajo con el panel oculto ni de efectos que pesen; **ninguna consulta de fondo a más de 1,5 s**; la optimización de consumo (3,5 % de un núcleo en reposo, medido) se aplaza al final; el repositorio es público, así que nada de datos personales en lo que se suba.
   - **Aparcado:** rehacer la interfaz con otra tecnología (solo un prototipo comparativo opcional, con criterio de paso de rendimiento).
   - **Avance (29-nov, sesión de creación):** hechas la etapa 0 (herramienta de medida), la 1 (pulido visual), la 2 (icono único), la 3 (tamaño de la interfaz, con límite de pantalla y esquina agarrable) y la 4 (edición opcional y arranque en «Normal»), **sin publicar y a falta de que el autor las mire**. Siguen la 5 (temas; necesita la imagen de referencia de la paleta), la 7 (GitHub) y, al final, la 0b (optimización). Detalle en `REGISTRO.md`.
 
@@ -183,7 +183,8 @@ Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por é
 - Los atajos con `RegisterHotKey` pueden no saltar con una ventana ejecutada como administrador, o con un juego en pantalla completa exclusiva (sin verificar; se prueba en el test de la fase 3). Una combinación solo la puede tener una aplicación.
 - Si la app muere sin restaurar, la rampa queda aplicada hasta reiniciar o ejecutar `--reset`.
 
-## Antes de hacer público el repositorio
+## Revisión del repositorio público
+El repositorio **ya es público** (decisión del autor). Esta lista sigue pendiente: lo que no se haya hecho es deuda, no un requisito previo.
 - Buscar rutas personales, correos, nombres y claves en todo el historial, no solo en los archivos actuales.
 - Licencia GPL v3 elegida: comprobar que todas las dependencias (`pystray`, `Pillow`, `screen_brightness_control` si llega a usarse, etc.; `keyboard` ya se quitó; `pyinstaller` solo compila: GPLv2+ con excepción del cargador, comprobado el 2026-11-27) son compatibles con GPL v3 y dejar constancia de ello.
 - Decidir con el autor qué nombre va en el aviso de copyright («Copyright 2026 …»): nombre real o solo el usuario de GitHub.
@@ -199,5 +200,5 @@ Descartados: «Nictalope» (válido, pero no elegido), «Candil» (187 repos) y 
 ## Pendiente de decidir
 - Nombre para el aviso de copyright del `LICENSE` (ver arriba).
 - **Logo:** el usuario aportó un icono hecho con ChatGPT (PNG 1254×1254, en la raíz, sin versionar). En la fase 2 se guarda en `assets/` y los iconos de la bandeja (solo el glifo, transparente) se generan por script. **Pendiente antes de hacer público el repositorio:** revisar los términos vigentes de OpenAI sobre la propiedad de lo generado y anotarlo en el README.
-- Cuándo hacer público el repositorio: lo decide el autor; hasta entonces permanece **privado**.
+- Visibilidad del repositorio: **público** (decidido por el autor; confirmado con `gh repo view` el 2026-11-30).
 - ~~Cuenta de GitHub~~ → resuelto: `github.com/dedalexcr7` (verificada, existe). Repositorio previsto: `dedalexcr7/vislumbra`, libre el 2026-11-26. Se crea **privado**, con OK del usuario antes del primer `push`.

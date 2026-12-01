@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-11-30 · planificación (colaborador, protección de `main` y visibilidad)
+- **Hecho (a petición del autor):** invitado un colaborador con permiso de **escritura** (invitación pendiente de que la acepte). **`main` protegida:** pull request con 1 aprobación, sin `push` forzado ni borrado; los administradores quedan sin la restricción (el autor puede hacer `push` directo). `CLAUDE.md`, `PLAN.md` y `docs/plan-fase-10.md` actualizados: el repositorio es **público** (lo hizo público el autor; ya lo decía una corrección de la 1.0.0).
+- **Verificado por ejecución:** revisión de los 172 commits de `main`: un solo autor `noreply`, sin correos reales, rutas personales (solo el ejemplo `C:\Users\dev`), claves ni modelos de hardware; `gh repo view`: PUBLIC; protección e invitación leídas de vuelta con `gh api`.
+- **Sin verificar:** metadatos de las imágenes (no había Pillow en ese entorno) y contenido de los zips de las releases; que el colaborador acepte la invitación.
+- **Pendiente:** añadir a Claude como colaborador (commits con `Co-Authored-By`). El sistema bloqueó el cambio de la regla de firmas en `CLAUDE.md`; falta que el autor lo autorice o lo haga él.
+
 ## 2026-11-29 · test (fase 10, etapas 0 a 3, mirada por el autor; dos peticiones para la sesión de creación)
 - **Probado por el autor mirando** la versión de desarrollo (no el `.exe`) a su escala: casilla cuadrada, título de pestaña, barra inferior, curva, logo de la cabecera, «Tamaño de la interfaz» y agarre de la esquina. Dijo «todo bien» **salvo las dos peticiones de abajo**. **I-15 confirmada por el autor mirando** con la versión de desarrollo: con un perfil sin guardar, «Salir» desde la bandeja muestra ahora el aviso de que el perfil no se guardó, delante, y la app se cierra. Sin procesos vivos tras cerrar; `--reset` aplicado a los 3 monitores por precaución (código 0).
 - **Petición A, agarre (cambia lo hecho en la etapa 3):** **cualquier esquina** debe servir para agrandar o achicar, no solo la inferior derecha. Hay que anclar la esquina opuesta y mover la posición de la ventana según el lado. El resto (marco-guía, límite de pantalla, 70 a 300 %, reconstruir al soltar) se conserva.

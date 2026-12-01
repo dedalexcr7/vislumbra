@@ -22,5 +22,5 @@ App **gratuita** y sencilla para Windows: sustituto moderno de la pestaña de co
 - Seguridad primero: nada de registro de Windows, drivers (NVAPI/ADL) ni cambios del sistema sin preguntar. Primero lo sencillo; lo avanzado solo si hace falta y con OK explícito.
 - Los valores extremos nunca deben dejar la pantalla ilegible: rangos limitados, restauración al salir y un atajo de emergencia.
 - Licencia: **GPL v3**. Toda dependencia nueva debe ser compatible con ella; comprueba su licencia antes de añadirla.
-- GitHub (`dedalexcr7/vislumbra`): repositorio **privado** hasta que el usuario decida hacerlo público. No hagas `push` ni cambies la visibilidad sin su OK.
+- GitHub (`dedalexcr7/vislumbra`): repositorio **público** (lo hizo público el autor; las releases se leen sin credenciales). No hagas `push` ni cambies la visibilidad sin su OK. Todo lo que se sube lo ve cualquiera: revisa que no haya datos personales antes de cada `push`. `main` está **protegida**: los cambios de otros entran por pull request con 1 aprobación. Hay un colaborador con permiso de escritura (invitado el 2026-11-30).
 - Nada de rutas personales, correos ni claves en código, docs o commits. La configuración del usuario vive en `%APPDATA%`, fuera del repositorio.

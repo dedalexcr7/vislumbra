@@ -74,13 +74,13 @@
 - **Criterio de paso:** solo se cambia de tecnología si cumple el presupuesto de §1 **y** aporta lo que Tk no da (cristal real).
 - **Si no cumple, se queda Tk.** No se rehace nada antes de tener esas cifras.
 
-**Etapa 7: GitHub profesional** (al final, con la interfaz ya definitiva). **El repositorio sigue privado:** cambiar la visibilidad o hacer `push` necesita tu OK. Aquí solo se deja todo preparado.
+**Etapa 7: GitHub profesional** (al final, con la interfaz ya definitiva). **El repositorio ya es público** (lo decidió el autor): lo que se suba lo ve cualquiera, así que se revisa antes de cada `push`, y el `push` sigue necesitando tu OK. `main` está protegida (pull request con 1 aprobación).
 - **README rehecho:** descripción corta, capturas, qué hace y qué no, características, instalación (el zip y cómo verificar su SHA-256), primeros pasos, perfiles, monitores, programas, atajos (tabla) y ajustes, seguridad y privacidad (qué guarda y dónde, qué restaura al salir, `--reset`), limitaciones conocidas, cómo compilarlo, licencia y dependencias.
 - **Preguntas frecuentes,** incluida la más importante: **«¿por qué mi directo o captura no ve el cambio?»**, con la explicación honesta y, según el resultado de las pruebas pendientes, la alternativa (por ejemplo, el filtro de OBS).
 - **Capturas:** salen de `herramientas/captura_panel.py` con perfiles de ejemplo, **sin nombres de monitor ni datos personales** (se revisan también los metadatos de las imágenes), en el tema predeterminado y el beta. Las comparaciones de «antes y después» se calculan con la misma fórmula y se rotulan como **simulación**, porque la gamma no aparece en las capturas de pantalla reales. Opcional: un GIF corto.
 - **Resto del repositorio:** notas de versión mejores y un `CHANGELOG`, plantillas de incidencias, `SECURITY.md`, un `CONTRIBUTING` breve, descripción y temas del repositorio.
 - **Idioma:** español y una versión en inglés (decisión 9).
-- **Antes de hacerlo público** (lista de `PLAN.md`; no se hace aquí): buscar datos personales en todo el historial, términos de OpenAI sobre el logo, nombre del aviso de copyright, que el README no afirme nada sin verificar, hash y VirusTotal, y que el `.exe` no lleve rutas personales.
+- **Revisión pendiente del repositorio público** (lista de `PLAN.md`; no se hace aquí): buscar datos personales en todo el historial, términos de OpenAI sobre el logo, nombre del aviso de copyright, que el README no afirme nada sin verificar, hash y VirusTotal, y que el `.exe` no lleve rutas personales.
 
 ## 3. Qué no se hace en esta fase
 Rehacer el panel en otra tecnología (solo el prototipo de la etapa 6), animaciones, transparencia por píxel, dependencias nuevas de ejecución (Pillow ya existe; la fuente es un archivo), cambios en gamma, monitores, atajos o actualización, la saturación (queda aparte, como «Vislumbra Color»), y cambiar la visibilidad del repositorio o hacer `push` sin tu OK.
