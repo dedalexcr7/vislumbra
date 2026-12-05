@@ -213,6 +213,11 @@ def aplicar_rampa(m: Monitor, r: Rampa, *, validar: bool = True) -> bool:
     return rampas_coinciden(leer_rampa(m), r)
 
 
+def restaurar_rampa(m: Monitor, r: Rampa) -> None:
+    """Escribe ``r`` en el monitor sin pasar por el validador (para devolver una rampa que ya estaba puesta antes)."""
+    _escribir(m, r)
+
+
 def restaurar_identidad(monitores: list[Monitor]) -> None:
     """Aplica la rampa neutra a todos los monitores indicados, aunque alguno falle.
 
@@ -345,6 +350,27 @@ class SesionGamma:
                 if m.numero in self._tocados and (elegidos is None or m.numero in elegidos)
             ]
             self._restaurar_monitores(pendientes, silencioso=False)
+
+    def partir_de_neutra(self, numeros: Iterable[int]) -> None:
+        """Toma la rampa neutra como «la original» de esos monitores (por defecto traían otra, de otra herramienta o de un perfil de
+        color). Si Vislumbra no tiene nada aplicado en uno, se le pone la neutra ya; si lo tiene, se queda como está y, al restaurar o
+        salir, volverá a la neutra. Lanza ``ErrorPantalla`` si algún monitor no la acepta (ese conserva su original)."""
+        elegidos = set(numeros)
+        identidad = color.rampa_identidad()
+        fallos = []
+        with self._bloqueo:
+            for m in self.monitores:
+                if m.numero not in elegidos:
+                    continue
+                if m.numero not in self._tocados:
+                    try:
+                        _escribir(m, identidad)
+                    except ErrorPantalla as e:
+                        fallos.append(f"monitor {m.numero}: {e}")
+                        continue
+                self._originales[m.numero] = list(identidad)
+        if fallos:
+            raise ErrorPantalla("no se pudo dejar la rampa neutra: " + "; ".join(fallos))
 
     def conservar(self) -> None:
         """Olvida lo aplicado: al salir no se restaurará (para ``--persist``)."""

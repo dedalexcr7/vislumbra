@@ -235,6 +235,27 @@ def test_reset_con_monitor(capsys, pantalla_falsa):
     assert [m.numero for m in pantalla_falsa[0]] == [2]
 
 
+def _marcador_de_prueba():
+    from vislumbra import color, perfiles, sesionviva
+
+    v = sesionviva.SesionViva(perfiles.carpeta_config() / sesionviva.NOMBRE_ARCHIVO)  # %APPDATA% está aislado por conftest
+    v.registrar({"x": color.construir_rampa_segura(color.Ajuste.uniforme(0.0, 0.0, 1.5))})
+    assert v.existe()
+    return v
+
+
+def test_reset_de_todos_los_monitores_borra_el_marcador_de_sesion(capsys, pantalla_falsa):
+    v = _marcador_de_prueba()
+    ejecutar(capsys, "--reset")
+    assert not v.existe()
+
+
+def test_reset_de_un_solo_monitor_conserva_el_marcador(capsys, pantalla_falsa):
+    v = _marcador_de_prueba()
+    ejecutar(capsys, "--reset", "--monitor", "2")
+    assert v.existe()
+
+
 # --- Errores de valor (código 1) -----------------------------------------------------------
 def test_valor_fuera_de_rango_usa_el_nombre_de_la_opcion(capsys):
     codigo, _, err = ejecutar(capsys, "--gamma", "7")

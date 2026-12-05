@@ -410,3 +410,47 @@ def test_sondeo_limites(monitores_reales, rampas_guardadas):
     print(f"{'ajuste':<14}{'monitor':<9}{'Windows / validador':<28}{'dif. lectura máx.':<19}notas")
     for nombre, numero, estado, diferencia, nota in filas:
         print(f"{nombre:<14}{numero:<9}{estado:<28}{str(diferencia):<19}{nota}")
+
+
+# --- Partir de la rampa neutra (etapa 1, idea 1) ------------------------------------------------------------------------------
+AJENA = color.construir_rampa(color.Ajuste.uniforme(0.0, 0.0, 1.3, color.TEMPERATURA_NEUTRA))
+
+
+def test_partir_de_neutra_pone_la_neutra_y_la_toma_como_original(pantalla_falsa):
+    pantalla_falsa.rampas[FALSOS[0].dispositivo] = list(AJENA)  # otra herramienta la dejó puesta
+    with SesionGamma(FALSOS) as sesion:
+        assert sesion.originales_modificados() == [FALSOS[0]]
+        sesion.partir_de_neutra([1])
+        assert pantalla_falsa.rampa(1) == IDENTIDAD and sesion.originales_modificados() == []
+        sesion.aplicar_por_monitor({1: AJUSTE_SUAVE})
+        sesion.restaurar()
+        assert pantalla_falsa.rampa(1) == IDENTIDAD  # ya no vuelve a la ajena
+
+
+def test_partir_de_neutra_con_un_ajuste_puesto_no_lo_quita_pero_restaura_la_neutra(pantalla_falsa):
+    pantalla_falsa.rampas[FALSOS[0].dispositivo] = list(AJENA)
+    with SesionGamma(FALSOS) as sesion:
+        sesion.aplicar_por_monitor({1: AJUSTE_SUAVE})
+        sesion.partir_de_neutra([1])
+        assert pantalla_falsa.rampa(1) == AJUSTE_SUAVE  # el perfil sigue aplicado
+        sesion.restaurar()
+        assert pantalla_falsa.rampa(1) == IDENTIDAD
+
+
+def test_partir_de_neutra_no_toca_los_monitores_no_pedidos(pantalla_falsa):
+    pantalla_falsa.rampas[FALSOS[0].dispositivo] = list(AJENA)
+    pantalla_falsa.rampas[FALSOS[1].dispositivo] = list(AJENA)
+    with SesionGamma(FALSOS) as sesion:
+        sesion.partir_de_neutra([1])
+        assert pantalla_falsa.rampa(2) == AJENA and sesion.originales_modificados() == [FALSOS[1]]
+
+
+def test_partir_de_neutra_si_un_monitor_falla_conserva_su_original_y_sigue_con_los_demas(pantalla_falsa):
+    for m in FALSOS[:2]:
+        pantalla_falsa.rampas[m.dispositivo] = list(AJENA)
+    with SesionGamma(FALSOS) as sesion:
+        pantalla_falsa.fallar_escritura(1, RampaRechazada("no"))
+        with pytest.raises(ErrorPantalla, match="monitor 1"):
+            sesion.partir_de_neutra([1, 2])
+        assert sesion.originales_modificados() == [FALSOS[0]]  # el 1 sigue con su original; el 2 ya parte de la neutra
+        assert pantalla_falsa.rampa(2) == IDENTIDAD

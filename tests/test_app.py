@@ -41,6 +41,8 @@ class SesionFalsa:
         self.cerrada = 0
         self.restauradas: list = []  # los ``solo`` con que se pidió ``restaurar``
         self.iniciada = False
+        self.neutralizados: list = []
+        self.fallo_neutra = False
 
     def iniciar(self):
         self.iniciada = True
@@ -57,6 +59,14 @@ class SesionFalsa:
 
     def originales_modificados(self):
         return self.modificados
+
+    def partir_de_neutra(self, numeros):
+        self.neutralizados = list(numeros)
+        if self.fallo_neutra:
+            raise display.ErrorPantalla("Windows no deja")
+        for n in numeros:
+            self.originales[n] = list(IDENTIDAD)
+        self.modificados = [m for m in self.modificados if m.numero not in numeros]
 
     def aplicar_por_monitor(self, rampas):
         for n, r in rampas.items():
@@ -207,6 +217,7 @@ class Entorno:
         self.apps: list[App] = []
         self.arranque = ArranqueFalso()
         self.pantallas = PantallasFalsas()
+        self.rampas_devueltas: list[tuple[str, list[int]]] = []  # (clave, rampa) devueltas a un monitor tras una sesión que murió
         self.identidades: list[list[str]] = []  # claves de los monitores a los que se les puso la rampa neutra al volver
         self.menu_inicio = ArranqueFalso()  # el acceso del menú Inicio tiene la misma interfaz: tampoco toca la carpeta real
         self.gestores: list[GestorFalso] = []
@@ -220,6 +231,11 @@ class Entorno:
         self.carpeta_app.mkdir(parents=True)
         (self.carpeta_app / "Vislumbra.exe").write_bytes(b"MZ")
         (self.carpeta_app / "Actualizador.exe").write_bytes(b"MZ-ayudante")
+        (self.carpeta_app / "vislumbra-cli.exe").write_bytes(b"MZ-cli")
+        iconos = self.carpeta_app / "_internal" / "assets" / "iconos"
+        iconos.mkdir(parents=True)
+        for nombre in instalacion_mod.ICONOS:
+            (iconos / nombre).write_bytes(b"png")
         self.instalacion = instalacion_mod.Instalacion(self.carpeta_app, "Vislumbra.exe", tmp_path / "temporal" / "Vislumbra-actualizacion")
         self.descargas, self.extracciones, self.lanzamientos = [], [], []
         self.descarga_falla: Exception | None = None
@@ -308,7 +324,8 @@ class Entorno:
             prefijo_sistema=self.prefijo, con_bandeja=False, intervalo_vigilancia=0.05,
             oculto=oculto, arranque=self.arranque, menu_inicio=self.menu_inicio, gestor_pantallas=self.pantallas, leer_procesos=lambda: self.procesos, leer_ventanas=lambda exes: {k: v for k, v in self.ventanas.items() if k in exes},
             intervalo_procesos=0.05, crear_gestor=self.crear_gestor,
-            crear_energia=self.crear_energia, cuenta_apagado=2, paso_cuenta_ms=20, restaurar_identidad=lambda ms: self.identidades.append([m.clave for m in ms]), reintento_ms=20, espera_comprobacion_ms=20,
+            crear_energia=self.crear_energia, cuenta_apagado=2, paso_cuenta_ms=20, restaurar_identidad=lambda ms: self.identidades.append([m.clave for m in ms]),
+            restaurar_rampa=lambda m, r: self.rampas_devueltas.append((m.clave, list(r))), reintento_ms=20, espera_comprobacion_ms=20,
             comprobar_actualizacion=self.comprobar_actualizacion, espera_actualizacion_ms=20,
             instalacion=self.instalacion, descargar_paquete=self.descargar, extraer_paquete=self.extraer, lanzador_ayudante=self.lanzar_ayudante,
         )
@@ -1984,3 +2001,186 @@ def test_la_casilla_del_panel_hace_lo_mismo_que_el_atajo(entorno):
     a.alternar_apagado_multiple()
     assert "Se apagarán las demás pantallas" in a.panel.lbl_aviso.cget("text")
     assert procesar(a, lambda: len(entorno.pantallas.apagadas_) == 2)
+
+
+# --- Sesión que murió sin restaurar (etapa 1, idea 2) -----------------------------------------------------------------
+def _marcador(entorno):
+    from vislumbra.sesionviva import SesionViva
+
+    return SesionViva(entorno.ruta_config.parent / "sesion.json")
+
+
+def _dejar_sesion_muerta(entorno, pantalla: dict, anotado: dict, originales: dict | None = None):
+    """Lo que queda tras un cierre a la fuerza: la pantalla con ``pantalla`` puesto y el marcador con lo que se anotó."""
+    previa = SesionFalsa(entorno.ms)
+    for n, r in pantalla.items():
+        previa.pantalla[n] = list(r)
+    entorno.sesiones.append(previa)  # lo que leerá la app al abrir
+    _marcador(entorno).registrar(anotado, originales)
+
+
+def test_una_sesion_que_murio_deja_la_rampa_neutra_al_abrir(entorno):
+    entorno.activo_inicial = None
+    _dejar_sesion_muerta(entorno, {2: RAMPA_OSCURO}, {"clave-2": RAMPA_OSCURO})
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert entorno.identidades == [["clave-2"]] and entorno.rampas_devueltas == []
+    assert any("no se cerró bien" in t and "1 monitor" in t for t in a.avisos_arranque)
+    assert not _marcador(entorno).existe()
+
+
+def test_una_sesion_que_murio_devuelve_la_rampa_ajena_que_traia_el_monitor(entorno):
+    entorno.activo_inicial = None
+    ajena = color.construir_rampa_segura(Ajuste.uniforme(0.0, 0.0, 1.3))
+    _dejar_sesion_muerta(entorno, {1: RAMPA_OSCURO}, {"clave-1": RAMPA_OSCURO}, {"clave-1": ajena})
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert entorno.rampas_devueltas == [("clave-1", ajena)] and entorno.identidades == []
+
+
+def test_si_la_rampa_ya_no_es_la_que_puso_vislumbra_no_se_toca(entorno):
+    entorno.activo_inicial = None
+    otra = color.construir_rampa_segura(Ajuste.uniforme(0.0, 0.0, 1.3))
+    _dejar_sesion_muerta(entorno, {2: otra}, {"clave-2": RAMPA_OSCURO})  # alguien cambió la rampa después
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert entorno.identidades == [] and entorno.rampas_devueltas == []
+    assert not any("no se cerró bien" in t for t in a.avisos_arranque)
+    assert not _marcador(entorno).existe()  # el marcador viejo no se arrastra
+
+
+def test_si_el_monitor_ya_esta_en_su_rampa_original_no_se_avisa(entorno):
+    entorno.activo_inicial = None
+    _dejar_sesion_muerta(entorno, {2: IDENTIDAD}, {"clave-2": RAMPA_OSCURO})
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert entorno.identidades == [] and not any("no se cerró bien" in t for t in a.avisos_arranque)
+
+
+def test_solo_se_devuelven_los_monitores_que_siguen_con_la_rampa_de_vislumbra(entorno):
+    entorno.activo_inicial = None
+    otra = color.construir_rampa_segura(Ajuste.uniforme(0.0, 0.0, 1.3))
+    _dejar_sesion_muerta(entorno, {1: RAMPA_OSCURO, 2: otra, 3: RAMPA_OSCURO},
+                         {"clave-1": RAMPA_OSCURO, "clave-2": RAMPA_OSCURO, "clave-3": RAMPA_OSCURO})
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert entorno.identidades == [["clave-1"], ["clave-3"]]
+    assert any("2 monitor" in t for t in a.avisos_arranque)
+
+
+def test_un_marcador_ilegible_no_impide_abrir(entorno):
+    entorno.activo_inicial = None
+    (entorno.ruta_config.parent / "sesion.json").write_text("{ roto", encoding="utf-8")
+    entorno.sesiones.append(SesionFalsa(entorno.ms))
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert entorno.identidades == [] and not _marcador(entorno).existe()
+
+
+def test_si_no_se_puede_devolver_la_rampa_se_sigue_abriendo(entorno):
+    entorno.activo_inicial = None
+    _dejar_sesion_muerta(entorno, {2: RAMPA_OSCURO}, {"clave-2": RAMPA_OSCURO})
+    a = entorno.nueva()
+
+    def falla(_ms):
+        raise display.ErrorPantalla("Windows no deja")
+
+    a._restaurar_identidad = falla
+    assert a.iniciar() is True
+    assert not any("no se cerró bien" in t for t in a.avisos_arranque)  # no se dice que se arregló lo que no se arregló
+
+
+def test_con_un_ajuste_aplicado_hay_marcador_y_al_cerrar_bien_desaparece(entorno):
+    a = entorno.nueva()  # arranca en «Oscuro» (la fixture lo pone tras iniciar)
+    assert a.iniciar() is True
+    assert esperar(lambda: all(entorno.sesion.pantalla[n] == RAMPA_OSCURO for n in (1, 2, 3)))
+    assert esperar(lambda: _marcador(entorno).existe())
+    assert set(_marcador(entorno).leer()) == {huella_de(f"clave-{n}") for n in (1, 2, 3)}
+    a._parar_todo()
+    assert not _marcador(entorno).existe()
+    assert entorno.sesion.pantalla[1] == IDENTIDAD
+
+
+def test_en_normal_no_hay_marcador(entorno):
+    entorno.activo_inicial = None
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert not _marcador(entorno).existe()
+
+
+def test_si_no_se_pudo_restaurar_al_cerrar_el_marcador_se_conserva(entorno):
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert esperar(lambda: _marcador(entorno).existe())
+
+    def falla():
+        raise display.ErrorPantalla("no se pudo restaurar")
+
+    a.sesion.cerrar = falla
+    a._parar_todo()
+    assert _marcador(entorno).existe()  # la próxima vez que se abra, se repara
+
+
+def huella_de(clave):
+    from vislumbra.sesionviva import huella
+
+    return huella(clave)
+
+
+# --- Partir de la rampa neutra (etapa 1, idea 1) ----------------------------------------------------------------------------------
+def _app_con_rampa_ajena(entorno):
+    a = entorno.nueva()
+    a._crear_sesion = lambda ms: _con_modificado(entorno, ms)
+    a.iniciar()
+    return a
+
+
+def test_con_una_rampa_ajena_el_menu_lo_ofrece_y_el_aviso_dice_donde(entorno):
+    a = _app_con_rampa_ajena(entorno)
+    assert a._info.rampas_ajenas == 1
+    assert "Partir de la rampa neutra" in a.panel.lbl_aviso.cget("text")
+    assert any(i.accion == tray.PARTIR_NEUTRA for i in tray.construir_menu(a._info))
+
+
+def test_sin_rampa_ajena_el_menu_no_lo_ofrece(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    assert a._info.rampas_ajenas == 0
+
+
+def test_elegir_partir_de_la_neutra_actualiza_la_sesion_y_quita_la_entrada(entorno):
+    a = _app_con_rampa_ajena(entorno)
+    a._atender_bandeja(tray.PARTIR_NEUTRA, None)
+    assert entorno.sesion.neutralizados == [1] and a._info.rampas_ajenas == 0
+    assert "parten ahora de la rampa neutra" in a.panel.lbl_aviso.cget("text")
+    a._atender_bandeja(tray.PARTIR_NEUTRA, None)  # una segunda vez no hace nada
+    assert entorno.sesion.neutralizados == [1]
+
+
+def test_si_no_se_puede_partir_de_la_neutra_la_entrada_sigue_y_se_dice(entorno):
+    a = _app_con_rampa_ajena(entorno)
+    entorno.sesion.fallo_neutra = True
+    a._atender_bandeja(tray.PARTIR_NEUTRA, None)
+    assert a._info.rampas_ajenas == 1 and "Windows no deja" in a.panel.lbl_aviso.cget("text")
+
+
+# --- Instalación incompleta (etapa 1, idea 15) --------------------------------------------------------------------------------------
+def test_con_la_instalacion_completa_no_se_avisa_de_nada(entorno):
+    a = entorno.nueva()
+    a.iniciar()
+    assert not any("incompleta" in t for t in a.avisos_arranque)
+
+
+def test_si_falta_algo_de_la_instalacion_se_avisa_y_se_sigue_abriendo(entorno):
+    (entorno.carpeta_app / "vislumbra-cli.exe").unlink()
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    (texto,) = [t for t in a.avisos_arranque if "incompleta" in t]
+    assert "vislumbra-cli.exe" in texto and "descomprímelo entero" in texto
+
+
+def test_sin_exe_no_se_comprueba_la_instalacion(entorno):
+    a = entorno.nueva()
+    a._instalacion = instalacion_mod.Instalacion(None)
+    a.iniciar()
+    assert not any("incompleta" in t for t in a.avisos_arranque)

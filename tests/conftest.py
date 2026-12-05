@@ -9,6 +9,12 @@ original de cada monitor: una por sesión de pytest y otra por prueba.
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _appdata_aislado(tmp_path, monkeypatch):
+    """Ninguna prueba debe leer ni escribir el ``%APPDATA%`` real (configuración, marcador de sesión, registro…)."""
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+
+
 def pytest_addoption(parser):
     parser.addoption(
         "--con-pantalla",

@@ -27,8 +27,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import (
-    __version__, actualizaciones, arranque, atajos, bitacora, display, energia, instalacion as instalacion_mod, menu_inicio as menu_inicio_mod, pantallas, paquete, perfiles, procesos,
-    programas, sistema, teclado, tray,
+    __version__, actualizaciones, arranque, atajos, bitacora, color, display, energia, instalacion as instalacion_mod, menu_inicio as menu_inicio_mod, pantallas, paquete, perfiles, procesos,
+    programas, sesionviva, sistema, teclado, tray,
 )
 from .aplicador import Aplicador, Aviso
 from .estado import Estado, PestanaApagada
@@ -75,6 +75,7 @@ class App:
         reintento_ms: int = REINTENTO_RECREAR_MS,
         cuenta_apagado: int = CUENTA_ATRAS_APAGADO,
         restaurar_identidad: Callable[[list[display.Monitor]], None] = display.restaurar_identidad,
+        restaurar_rampa: Callable[[display.Monitor, list[int]], None] = display.restaurar_rampa,
         paso_cuenta_ms: int = 1000,
         espera_comprobacion_ms: int = ESPERA_COMPROBACION_MS,
         comprobar_actualizacion: Callable[[], actualizaciones.Resultado] | None = None,
@@ -97,6 +98,12 @@ class App:
         self._menu_inicio = menu_inicio
         self._cambio_propio_hasta = 0.0
         self._restaurar_identidad = restaurar_identidad
+        self._restaurar_rampa = restaurar_rampa
+        # Marcador de sesión viva (etapa 1): vive junto a la configuración, igual que el estado de las pantallas apagadas.
+        carpeta = Path(ruta_config).parent if ruta_config is not None else perfiles.carpeta_config()
+        self._viva = sesionviva.SesionViva(carpeta / sesionviva.NOMBRE_ARCHIVO)
+        self._ajenos_pendientes: list[display.Monitor] = []  # monitores que traían una rampa ajena y aún se conserva como «la original»
+        self._originales_ajenos: dict[str, list[int]] = {}  # clave del monitor -> rampa no neutra que traía al abrir
         self._propias: set[str] = set()  # monitores que apagó Vislumbra: al volver, su rampa se pone neutra (no se toma como «la original»)
         self._cuenta_apagado = cuenta_apagado, paso_cuenta_ms
         self._cuenta_en_marcha: str | None = None  # id del ``after`` de la cuenta atrás del atajo de apagado múltiple
@@ -169,11 +176,14 @@ class App:
         monitores = self._listar()
         if not monitores:
             raise display.MonitorNoEncontrado("no se ha encontrado ningún monitor activo.")
+        self._comprobar_instalacion()
+        self._recuperar_sesion_muerta(monitores)  # antes de crear la sesión: así la rampa que queda ya es la buena
         for clave in ("mostrar", "desactivar", "peticion"):
             self._eventos[clave] = sistema.Evento(self._nombres[clave])
         self._eventos["parar"] = sistema.Evento()  # local: despierta al hilo de eventos al cerrar
         self.sesion = self._crear_sesion(monitores)
         self.sesion.iniciar()
+        self._anotar_originales()
         self.estado = Estado(conf, monitores)
         self._sincronizar_apagadas()
         if self._raiz_dada is None:
@@ -202,7 +212,8 @@ class App:
         for m in self.sesion.originales_modificados():
             self.panel.mensaje(
                 f"{self.estado.nombre_visible(m.clave)} ya tenía una rampa modificada (otra herramienta o un perfil de color); "
-                "al salir se restaurará esa.", AVISO, 20,
+                "al salir se restaurará esa. Si prefieres partir de la neutra, elige «Partir de la rampa neutra» en el menú de la bandeja.",
+                AVISO, 20,
             )
         self._arranque_activo = self._arranque.esta_activado()
         if self._arranque_activo and not self._arranque.apunta_a_algo_que_existe():
@@ -223,9 +234,75 @@ class App:
     def _crear_aplicador(self) -> None:
         extra = {} if self._intervalo_vigilancia is None else {"intervalo_vigilancia": self._intervalo_vigilancia}
         self.aplicador = Aplicador(
-            self.sesion, lambda aviso: self.cola.put(("aviso", aviso)), leer=self._leer, listar=self._listar, reloj=self._reloj, **extra,
+            self.sesion, lambda aviso: self.cola.put(("aviso", aviso)), leer=self._leer, listar=self._listar, reloj=self._reloj,
+            al_cambiar_estado=self._anotar_sesion, **extra,
         )
         self.aplicador.iniciar()
+
+    def _comprobar_instalacion(self) -> None:
+        """Con el ``.exe``: avisa si a la carpeta de la app le falta algo (copiada a medias, un antivirus…). Solo avisa: sigue abriendo."""
+        carpeta = self._instalacion.carpeta
+        if carpeta is None:
+            return
+        faltan = instalacion_mod.faltantes(carpeta, self._instalacion.exe)
+        if faltan:
+            self._registrar("Instalación incompleta: falta " + "; ".join(faltan) + ".")
+            self.avisos_arranque.append(
+                "La instalación de Vislumbra está incompleta: falta " + ", ".join(faltan) + ". Descarga otra vez el zip de la última "
+                "versión y descomprímelo entero (no copies solo el .exe), o restaura lo que haya borrado el antivirus."
+            )
+
+    # -- sesión que murió sin restaurar (etapa 1, idea 2) ---------------------------------------------------------------------------
+    def _recuperar_sesion_muerta(self, monitores: list[display.Monitor]) -> None:
+        """Si hay un marcador, la sesión anterior terminó sin restaurar. A cada monitor cuya rampa sigue siendo **exactamente la que
+        Vislumbra puso** se le devuelve la que traía antes (la neutra, salvo que fuese otra). Lo que no coincide no es nuestro y no se toca."""
+        if not self._viva.existe():
+            return
+        anotado = self._viva.leer()
+        devueltos = []
+        for m in monitores:
+            nota = anotado.get(sesionviva.huella(m.clave))
+            if nota is None:
+                continue
+            destino = nota.original if nota.original is not None else color.rampa_identidad()
+            try:
+                actual = self._leer(m)
+                if not display.rampas_coinciden(actual, nota.aplicada) or display.rampas_coinciden(actual, destino):
+                    continue
+                if nota.original is None:
+                    self._restaurar_identidad([m])
+                else:
+                    self._restaurar_rampa(m, nota.original)
+            except display.ErrorPantalla as e:
+                self._registrar(f"No se pudo devolver la rampa original a un monitor tras una sesión que no cerró bien: {e}")
+                continue
+            devueltos.append(m)
+        self._viva.borrar()
+        self._registrar(f"Sesión anterior sin cerrar: {len(devueltos)} monitor(es) con la rampa devuelta.")
+        if devueltos:
+            self.avisos_arranque.append(
+                "La vez anterior Vislumbra no se cerró bien (cuelgue, corte de luz o cierre a la fuerza) y dejó puesta una rampa. "
+                f"Se ha devuelto la rampa original a {len(devueltos)} monitor(es)."
+            )
+
+    def _anotar_originales(self) -> None:
+        """Guarda las rampas no neutras que traían los monitores al abrir (otra herramienta o un perfil de color)."""
+        propias = {}
+        self._ajenos_pendientes = list(self.sesion.originales_modificados())
+        for m in self._ajenos_pendientes:
+            try:
+                propias[m.clave] = list(self._leer(m))
+            except display.ErrorPantalla:
+                pass
+        self._originales_ajenos = propias
+
+    def _anotar_sesion(self, aplicadas: dict[int, list[int]]) -> None:
+        """Hilo del aplicador: deja anotado qué rampas hay puestas (``sesion.json``). Un fallo de disco no estorba."""
+        claves = {m.numero: m.clave for m in self.sesion.monitores}
+        try:
+            self._viva.registrar({claves[n]: r for n, r in aplicadas.items() if n in claves}, self._originales_ajenos)
+        except OSError:
+            pass
 
     def ejecutar(self) -> int:
         """Arranca y atiende hasta que se sale. Devuelve el código de salida."""
@@ -283,6 +360,7 @@ class App:
             activo_on=e.activo_on, perfil_activo=e.activo, perfiles=tuple(e.nombres()), ab=e.ab and e.activo_on,
             grupos=tuple(e.grupos()), arranque=self._arranque_activo,
             atajos={k: c.mostrar() for k, c in e.atajos.elementos()}, actualizacion=self._version_nueva(),
+            rampas_ajenas=len(self._ajenos_pendientes),
         )
         if self.bandeja is not None:
             self.bandeja.actualizar()
@@ -380,10 +458,27 @@ class App:
                 self.panel.abrir_programas()
             elif accion == tray.ARRANQUE:
                 self._alternar_arranque()
+            elif accion == tray.PARTIR_NEUTRA:
+                self._partir_de_neutra()
             elif accion == tray.SALIR:
                 self.salir()
         except perfiles.ErrorPerfil as err:
             self.panel.mensaje(str(err), PELIGRO)
+
+    def _partir_de_neutra(self) -> None:
+        """Menú de la bandeja: los monitores que traían una rampa ajena pasan a tomar la neutra como «la original»."""
+        monitores = list(self._ajenos_pendientes)
+        if not monitores:
+            return
+        try:
+            self.sesion.partir_de_neutra([m.numero for m in monitores])
+        except display.ErrorPantalla as e:
+            self.panel.mensaje(str(e), PELIGRO, 20)
+            return
+        self._registrar(f"Se tomó la rampa neutra como original en {len(monitores)} monitor(es) que traían otra.")
+        self._anotar_originales()
+        self._actualizar_info()
+        self.panel.mensaje(f"Hecho: {len(monitores)} monitor(es) parten ahora de la rampa neutra (al salir volverán a ella).", AVISO, 15)
 
     def _alternar_arranque(self) -> None:
         """«Iniciar con Windows»: crea o borra el acceso directo de la carpeta Inicio (sin registro)."""
@@ -571,6 +666,7 @@ class App:
             self._programar_reintento()
             return
         self.sesion = nueva
+        self._anotar_originales()
         self.estado.actualizar_monitores(monitores)
         self._crear_aplicador()
         self._refrescar_todo()
@@ -1077,7 +1173,11 @@ class App:
         if self.aplicador is not None:
             paso("parar el aplicador", self.aplicador.parar)
         if self.sesion is not None:
-            paso("restaurar la pantalla", self.sesion.cerrar)
+            def cerrar_sesion():
+                self.sesion.cerrar()
+                self._viva.borrar()  # solo si la pantalla quedó restaurada: si no, el marcador permite repararla al abrir
+
+            paso("restaurar la pantalla", cerrar_sesion)
         paso("volver a encender las pantallas apagadas", self._pantallas.encender_todo)  # al cerrar, todo vuelve a la normalidad
         if self.bandeja is not None:
             paso("quitar el icono de la bandeja", self.bandeja.detener)

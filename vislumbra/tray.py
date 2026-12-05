@@ -32,6 +32,7 @@ ARRANQUE = "arranque"
 PROGRAMAS = "programas"
 ATAJOS = "atajos"
 AJUSTES = "ajustes"
+PARTIR_NEUTRA = "partir_neutra"  # «Partir de la rampa neutra»: solo aparece si un monitor traía una rampa ajena
 ACTUALIZACION = "actualizacion"  # «Hay una versión nueva…»: abre Ajustes en Actualizaciones
 SALIR = "salir"
 
@@ -48,6 +49,7 @@ class InfoBandeja:
     grupos: tuple[tuple[str, tuple[int, ...]], ...] = field(default_factory=tuple)  # (perfil, monitores)
     atajos: dict[tuple[str, str], str] = field(default_factory=dict)  # ("accion", "siguiente") / ("perfil", "Código") -> «Ctrl+Alt+P»
     actualizacion: str | None = None  # versión nueva conocida (p. ej. «1.2.0»), si la hay
+    rampas_ajenas: int = 0  # monitores que traían una rampa que no puso Vislumbra y aún se conserva como «la original»
 
 
 @dataclass(frozen=True)
@@ -72,8 +74,13 @@ def construir_menu(info: InfoBandeja) -> list[ItemMenu]:
         return info.atajos.get((tipo, nombre))
 
     nueva = [ItemMenu(f"Hay una versión nueva: {info.actualizacion}…", ACTUALIZACION), SEPARADOR] if info.actualizacion else []
+    ajenas = [
+        ItemMenu(f"Partir de la rampa neutra ({info.rampas_ajenas} monitor{'es' if info.rampas_ajenas != 1 else ''} con otra rampa)", PARTIR_NEUTRA),
+        SEPARADOR,
+    ] if info.rampas_ajenas else []
     return [
         *nueva,
+        *ajenas,
         ItemMenu("Mostrar panel", MOSTRAR_OCULTAR, predeterminado=True, atajo=atajo("accion", "panel")),
         ItemMenu("Activo", ALTERNAR_ACTIVO, marcado=info.activo_on, atajo=atajo("accion", "activo")),
         SEPARADOR,

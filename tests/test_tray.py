@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pruebas de ``vislumbra.tray``: solo las funciones puras y la construcción (sin mostrar el icono)."""
 
+from dataclasses import replace
+
 import pytest
 
 from vislumbra import tray
@@ -147,3 +149,11 @@ def test_con_version_nueva_el_menu_la_ofrece_arriba_y_el_texto_emergente_la_dice
     assert "versión nueva" in tray.texto_emergente(tray.InfoBandeja(actualizacion="1.2.0", activo_on=False))
     assert "versión nueva" not in tray.texto_emergente(tray.InfoBandeja())
     assert len(tray.texto_emergente(tray.InfoBandeja(actualizacion="1.2.0", grupos=(("Perfil con un nombre largo", (1, 2, 3)),) * 4))) <= tray.LIMITE_TEXTO_EMERGENTE
+
+
+def test_el_menu_ofrece_partir_de_la_neutra_solo_si_hay_rampas_ajenas():
+    assert not any(i.accion == tray.PARTIR_NEUTRA for i in tray.construir_menu(INFO))
+    uno = next(i for i in tray.construir_menu(replace(INFO, rampas_ajenas=1)) if i.accion == tray.PARTIR_NEUTRA)
+    assert "1 monitor con otra rampa" in uno.texto
+    dos = next(i for i in tray.construir_menu(replace(INFO, rampas_ajenas=2)) if i.accion == tray.PARTIR_NEUTRA)
+    assert "2 monitores con otra rampa" in dos.texto

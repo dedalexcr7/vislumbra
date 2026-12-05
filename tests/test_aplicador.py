@@ -488,3 +488,64 @@ def test_emergencia_con_el_hilo_real_y_peticiones_llegando():
         assert esperar(lambda: sesion.pantalla[1] == R2)
     finally:
         ap.parar()
+
+
+# --- Marcador de sesión (etapa 1, idea 2) -------------------------------------------------------------------
+def _con_gancho():
+    sesion, avisos, notas = SesionDoble(), [], []
+    ap = Aplicador(
+        sesion, avisos.append, leer=sesion.leer, listar=lambda: list(sesion.monitores), reloj=Reloj(),
+        intervalo_vigilancia=0.05, intervalo_minimo=0.0, al_cambiar_estado=lambda estado: notas.append(dict(estado)),
+    )
+    return ap, sesion, notas
+
+
+def test_el_estado_se_anota_antes_de_tocar_la_pantalla_y_otra_vez_al_terminar():
+    ap, sesion, notas = _con_gancho()
+    visto_antes = []
+    original = sesion.aplicar_por_monitor
+    sesion.aplicar_por_monitor = lambda rampas: (visto_antes.append(len(notas)), original(rampas))[1]
+    ap.pedir({1: R1, 2: None, 3: R2})
+    ap.procesar_cambio()
+    assert visto_antes == [1]  # ya había una anotación (lo previsto) cuando se escribió en la pantalla
+    assert notas == [{1: R1, 3: R2}, {1: R1, 3: R2}]  # los monitores sin ajuste no se anotan
+
+
+def test_al_volver_a_normal_se_anota_un_estado_vacio():
+    ap, _, notas = _con_gancho()
+    ap.pedir({1: R1, 2: R1, 3: R1})
+    ap.procesar_cambio()
+    ap.pedir({1: None, 2: None, 3: None})
+    ap.procesar_cambio()
+    assert notas[-1] == {}
+
+
+def test_la_emergencia_anota_un_estado_vacio():
+    ap, _, notas = _con_gancho()
+    ap.pedir({1: R1})
+    ap.procesar_cambio()
+    ap.emergencia()
+    assert notas[-1] == {}
+
+
+def test_si_windows_rechaza_se_anota_lo_que_sigue_puesto():
+    ap, sesion, notas = _con_gancho()
+    ap.pedir({1: R1})
+    ap.procesar_cambio()
+    sesion.fallos.append(display.RampaRechazada("no"))
+    ap.pedir({1: R2})
+    ap.procesar_cambio()
+    assert notas[-1] == {1: R1}
+
+
+def test_un_fallo_del_gancho_no_impide_aplicar():
+    sesion, avisos = SesionDoble(), []
+
+    def roto(_):
+        raise OSError("disco lleno")
+
+    ap = Aplicador(sesion, avisos.append, leer=sesion.leer, listar=lambda: list(sesion.monitores), reloj=Reloj(),
+                   intervalo_vigilancia=0.05, intervalo_minimo=0.0, al_cambiar_estado=roto)
+    ap.pedir({1: R1})
+    ap.procesar_cambio()
+    assert sesion.pantalla[1] == R1 and "aplicado" in tipos(avisos)

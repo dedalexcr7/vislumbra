@@ -80,3 +80,62 @@ def test_la_carpeta_temporal_aun_sin_crear_no_impide_medir_el_espacio(carpeta, t
     i = ins.Instalacion(carpeta, "Vislumbra.exe", tmp_path / "no" / "existe" / "todavia")
     assert i.motivo_no_disponible() is None
     assert ins._existente(tmp_path / "no" / "existe" / "todavia") == tmp_path
+
+
+# --- Comprobar que la instalación está completa (etapa 1, idea 15) ------------------------------------------------------------
+def _completa(carpeta):
+    (carpeta / "vislumbra-cli.exe").write_bytes(b"MZ-cli")
+    iconos = carpeta / "_internal" / "assets" / "iconos"
+    iconos.mkdir(parents=True)
+    for n in ins.ICONOS:
+        (iconos / n).write_bytes(b"png")
+    return carpeta
+
+
+def test_una_instalacion_completa_no_echa_nada_en_falta(carpeta):
+    assert ins.faltantes(_completa(carpeta)) == []
+
+
+def test_avisa_de_cada_ejecutable_que_falta(carpeta):
+    _completa(carpeta)
+    (carpeta / "Actualizador.exe").unlink()
+    (carpeta / "vislumbra-cli.exe").unlink()
+    assert ins.faltantes(carpeta) == ["Actualizador.exe", "vislumbra-cli.exe"]
+
+
+def test_un_ejecutable_vacio_cuenta_como_ausente(carpeta):
+    _completa(carpeta)
+    (carpeta / "Actualizador.exe").write_bytes(b"")
+    assert ins.faltantes(carpeta) == ["Actualizador.exe"]
+
+
+def test_sin_internal_lo_dice(carpeta):
+    import shutil
+
+    shutil.rmtree(carpeta / "_internal")
+    (carpeta / "vislumbra-cli.exe").write_bytes(b"MZ")
+    assert ins.faltantes(carpeta) == ["la carpeta _internal"]
+
+
+def test_avisa_de_los_iconos_que_faltan_resumiendo(carpeta):
+    _completa(carpeta)
+    iconos = carpeta / "_internal" / "assets" / "iconos"
+    for n in ins.ICONOS[:5]:
+        (iconos / n).unlink()
+    (texto,) = ins.faltantes(carpeta)
+    assert texto.startswith("5 icono(s) de _internal\\assets\\iconos (") and ins.ICONOS[0] in texto and texto.endswith("…)")
+    assert "\x07" not in texto  # el «\a» sin escapar de una versión anterior del mensaje
+
+
+def test_la_lista_de_iconos_coincide_con_los_que_trae_el_repositorio():
+    from pathlib import Path
+
+    reales = sorted(p.name for p in (Path(__file__).resolve().parents[1] / "assets" / "iconos").glob("*.png"))
+    assert sorted(ins.ICONOS) == reales  # si se añade o quita un icono, esta lista (y el spec) deben seguirlo
+
+
+def test_el_spec_empaqueta_la_carpeta_de_iconos_donde_se_busca():
+    from pathlib import Path
+
+    spec = (Path(__file__).resolve().parents[1] / "herramientas" / "vislumbra.spec").read_text(encoding="utf-8")
+    assert '"assets/iconos"' in spec and "vislumbra-cli" in spec and "Actualizador" in spec

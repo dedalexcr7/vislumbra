@@ -15,6 +15,35 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 NOMBRE_AYUDANTE = "Actualizador.exe"
+EJECUTABLES = (NOMBRE_AYUDANTE, "vislumbra-cli.exe")  # junto a Vislumbra.exe
+TAMANOS_ICONO = (16, 24, 32, 48, 64)
+ICONOS = tuple(f"glifo{variante}-{n}.png" for variante in ("", "-inactivo") for n in TAMANOS_ICONO)  # en _internal/assets/iconos
+
+
+def faltantes(carpeta: Path, exe: str = "Vislumbra.exe") -> list[str]:
+    """Qué falta de la carpeta de la app (el ``.exe`` de PyInstaller), para avisar con claridad si se copió a medias o un antivirus
+    se llevó algo. Solo mira lo que el programa **lee o lanza** después de arrancar: si faltara ``_internal`` entero, el
+    cargador de PyInstaller falla antes de que corra nada de Vislumbra y no hay forma de avisar desde aquí (ver el README)."""
+    carpeta = Path(carpeta)
+    faltan = []
+
+    def vacio(ruta: Path) -> bool:
+        try:
+            return not ruta.is_file() or ruta.stat().st_size == 0
+        except OSError:
+            return True
+
+    for nombre in (exe, *EJECUTABLES):
+        if vacio(carpeta / nombre):
+            faltan.append(nombre)
+    interna = carpeta / "_internal"
+    if not interna.is_dir():
+        faltan.append("la carpeta _internal")
+    else:
+        sin_icono = [n for n in ICONOS if vacio(interna / "assets" / "iconos" / n)]
+        if sin_icono:
+            faltan.append(f"{len(sin_icono)} icono(s) de _internal\\assets\\iconos ({', '.join(sin_icono[:3])}{'…' if len(sin_icono) > 3 else ''})")
+    return faltan
 
 
 def escribible(carpeta: Path) -> bool:

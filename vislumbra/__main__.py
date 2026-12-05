@@ -16,7 +16,7 @@ import re
 import sys
 import time
 
-from . import __version__, bitacora, color, display, pantallas, perfiles
+from . import __version__, bitacora, color, display, pantallas, perfiles, sesionviva
 
 OK, ERROR_VALOR, ERROR_USO, ERROR_PANTALLA = 0, 1, 2, 3
 INTERRUMPIDO = 130  # Ctrl+C fuera de la espera
@@ -257,8 +257,11 @@ def _reiniciar(a: argparse.Namespace) -> int:
             _dormir(ESPERA_RESET_MS / 1000)
             print("La app Vislumbra que estaba abierta se ha desactivado (actívala de nuevo con «Activo»).")
     _reconectar_pantallas()  # antes de listar los monitores: así entran también los que estaban apagados
-    monitores = display.elegir_monitores("todos" if a.monitor is None else a.monitor, display.listar_monitores())
+    todos = display.listar_monitores()
+    monitores = display.elegir_monitores("todos" if a.monitor is None else a.monitor, todos)
     display.restaurar_identidad(monitores)
+    if len(monitores) == len(todos):  # todo quedó neutro: ya no hay una sesión que reparar al abrir la app
+        sesionviva.SesionViva(perfiles.carpeta_config() / sesionviva.NOMBRE_ARCHIVO).borrar()
     print(f"Rampa neutra aplicada {_destino(monitores)}.")
     print("Nota: --reset aplica siempre la identidad; no puede conocer una rampa "
           "original distinta (por ejemplo, un perfil de color).")

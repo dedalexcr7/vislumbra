@@ -53,9 +53,11 @@ class Aplicador:
         reloj: Callable[[], float] = time.monotonic,
         intervalo_vigilancia: float = INTERVALO_VIGILANCIA,
         intervalo_minimo: float = INTERVALO_MINIMO,
+        al_cambiar_estado: Callable[[dict[int, Rampa]], None] | None = None,
     ):
         self._sesion = sesion
         self._avisar = al_avisar
+        self._al_cambiar_estado = al_cambiar_estado  # lo aplicado en cada monitor (sin los de la rampa original): el marcador de sesión
         self._leer, self._listar, self._coinciden = leer, listar, coinciden
         self._reloj = reloj
         self._intervalo_vigilancia = intervalo_vigilancia
@@ -74,6 +76,15 @@ class Aplicador:
         self.monitores_cambiaron = False
         self.ultima_duracion = 0.0  # lo que tardó la última aplicación (s); se mide en la sesión de test
         self.max_duracion = 0.0
+
+    def _anotar(self, estado: dict[int, Rampa | None]) -> None:
+        """Avisa de qué rampas están (o van a estar) puestas. Nunca falla: es un apoyo para recuperarse de un cierre a la fuerza."""
+        if self._al_cambiar_estado is None:
+            return
+        try:
+            self._al_cambiar_estado({n: r for n, r in estado.items() if r is not None})
+        except Exception:  # noqa: BLE001
+            pass
 
     @staticmethod
     def _firma(monitores) -> tuple:
@@ -142,6 +153,7 @@ class Aplicador:
                 except Exception as e:  # noqa: BLE001 - la emergencia nunca se detiene por un monitor
                     fallos.append(f"monitor {m.numero}: {e}")
             self._aceptado.clear()
+            self._anotar({})
         if fallos:
             self._avisar(Aviso("error", "La emergencia no pudo restaurar toda la pantalla: " + "; ".join(fallos)))
 
@@ -178,6 +190,10 @@ class Aplicador:
         if not cambios:
             return
         inicio = self._reloj()
+        previsto = dict(self._aceptado)
+        for n, r in cambios.items():
+            previsto[n] = r
+        self._anotar(previsto)  # antes de tocar la pantalla: si el proceso muriera a mitad, queda constancia de qué rampa pudo quedar
         try:
             sin_coincidir = self._sesion.aplicar_por_monitor(cambios)
         except (display.ErrorPantalla, color.ErrorColor) as e:
@@ -190,6 +206,7 @@ class Aplicador:
                 self._aceptado.pop(n, None)
             else:
                 self._aceptado[n] = r
+        self._anotar(self._aceptado)
         self._avisar(Aviso("aplicado", monitores=tuple(sorted(cambios))))
         if sin_coincidir:
             nums = tuple(m.numero for m in sin_coincidir)
@@ -204,6 +221,7 @@ class Aplicador:
         previo = {n: self._aceptado.get(n) for n in cambios}
         try:
             self._sesion.aplicar_por_monitor(previo)
+            self._anotar(self._aceptado)
         except Exception as e2:  # no se pudo ni volver: se dice, y la sesión restaurará al salir
             self._avisar(Aviso("error", f"{error} Además no se pudo volver a la rampa anterior: {e2}", tuple(sorted(cambios))))
             return
