@@ -14,11 +14,13 @@ Reglas:
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -42,6 +44,44 @@ class ErrorPerfil(ValueError):
 
 class PerfilNoEncontrado(ErrorPerfil):
     pass
+
+
+class ErrorVersionNueva(ErrorPerfil):
+    """El archivo lo escribió una versión de Vislumbra más nueva que esta: no está dañado y no hay que tocarlo."""
+
+    def __init__(self, version: int):
+        super().__init__(f"el archivo es de una versión de configuración más nueva ({version}).")
+        self.version = version
+
+
+# ``MIGRACIONES[n]`` convierte el contenido de la versión ``n`` en el de la ``n + 1``. Hoy no hay ninguna: los campos añadidos
+# desde la 1.0 son opcionales y no obligaron a subir ``VERSION``. Si algún día un cambio no es compatible, se sube ``VERSION`` y se
+# añade aquí la función, con un archivo de ejemplo de la versión anterior en ``tests/datos/``.
+MIGRACIONES: dict[int, Callable[[dict], dict]] = {}
+
+
+def migrar(datos: dict) -> dict:
+    """Lleva el contenido de un archivo antiguo a la versión actual (sin tocar el original). Lanza ``ErrorPerfil`` si la versión
+    no se reconoce, ``ErrorVersionNueva`` si es de una versión futura."""
+    version = datos.get("version")
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise ErrorPerfil(f"versión de configuración no reconocida ({version!r}).")
+    if version > VERSION:
+        raise ErrorVersionNueva(version)
+    if version < 1:
+        raise ErrorPerfil(f"versión de configuración no reconocida ({version!r}).")
+    datos = copy.deepcopy(datos)
+    while version < VERSION:
+        paso = MIGRACIONES.get(version)
+        if paso is None:
+            raise ErrorPerfil(f"no se sabe leer la versión {version} de la configuración.")
+        try:
+            datos = paso(datos)
+        except Exception as e:  # noqa: BLE001 - una migración rota no debe impedir el arranque: el archivo se aparta como dañado
+            raise ErrorPerfil(f"falló la migración desde la versión {version} ({e!r}).") from None
+        version += 1
+        datos["version"] = version
+    return datos
 
 
 @dataclass(frozen=True)
@@ -301,8 +341,7 @@ class Configuracion:
         """Valida todo el contenido; lanza ``ErrorPerfil`` si algo no es válido o no es seguro."""
         if not isinstance(datos, dict):
             raise ErrorPerfil("el archivo no tiene el formato esperado.")
-        if datos.get("version") != VERSION:
-            raise ErrorPerfil(f"versión de configuración no reconocida ({datos.get('version')!r}).")
+        datos = migrar(datos)  # versión desconocida o futura: error; antigua: se lleva a la actual
         conf = cls()
         lista = datos.get("perfiles", [])
         if not isinstance(lista, list):
@@ -387,8 +426,8 @@ def guardar_en(conf: Configuracion, ruta: Path | None = None) -> Path:
     return ruta
 
 
-def _apartar(ruta: Path) -> Path:
-    base = ruta.with_name(f"{ruta.stem}.dañado-{time.strftime('%Y%m%d-%H%M%S')}{ruta.suffix}")
+def _apartar(ruta: Path, etiqueta: str = "dañado") -> Path:
+    base = ruta.with_name(f"{ruta.stem}.{etiqueta}-{time.strftime('%Y%m%d-%H%M%S')}{ruta.suffix}")
     destino, n = base, 1
     while destino.exists():
         n += 1
@@ -423,6 +462,16 @@ def cargar(ruta: Path | None = None) -> tuple[Configuracion, list[str]]:
         datos = json.loads(ruta.read_text(encoding="utf-8"))
         conf = Configuracion.de_json(datos)
         return conf, list(conf.avisos_lectura)
+    except ErrorVersionNueva as e:  # no está dañado: lo escribió una Vislumbra más nueva; se aparta intacto para no perderlo
+        try:
+            destino = _apartar(ruta, f"versión-{e.version}")
+            donde = f"Se guardó como «{destino.name}»."
+        except OSError:
+            donde = "No se pudo apartar el archivo."
+        return Configuracion(), [
+            f"La configuración es de una versión de Vislumbra más nueva (formato {e.version}). Se arranca con «{NORMAL}». {donde} "
+            "Actualiza Vislumbra para volver a usarla."
+        ]
     except (ValueError, OSError, color.ErrorColor) as e:  # JSON roto, formato, rangos o rampa peligrosa
         motivo = str(e)
     try:

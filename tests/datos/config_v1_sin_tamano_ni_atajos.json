@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "perfiles": [
+    {
+      "nombre": "Oscuro",
+      "vinculado": true,
+      "canales": {
+        "r": {
+          "brillo": 0.0,
+          "contraste": 7.5,
+          "gamma": 1.7
+        },
+        "g": {
+          "brillo": 0.0,
+          "contraste": 7.5,
+          "gamma": 1.7
+        },
+        "b": {
+          "brillo": 0.0,
+          "contraste": 7.5,
+          "gamma": 1.7
+        }
+      },
+      "temperatura": 6500.0
+    },
+    {
+      "nombre": "Código",
+      "vinculado": false,
+      "canales": {
+        "r": {
+          "brillo": -20,
+          "contraste": 5,
+          "gamma": 1.0
+        },
+        "g": {
+          "brillo": -10,
+          "contraste": 5,
+          "gamma": 1.1
+        },
+        "b": {
+          "brillo": 0,
+          "contraste": 5,
+          "gamma": 1.2
+        }
+      },
+      "temperatura": 6000
+    }
+  ],
+  "perfil_activo": "Oscuro",
+  "programas": [
+    {
+      "exe": "juego.exe",
+      "perfil": "Oscuro",
+      "alcance": "activo"
+    }
+  ],
+  "ajustes": {
+    "actualizaciones_al_abrir": true,
+    "apagado_multiple": true
+  },
+  "monitores": {
+    "monitor-uno": {
+      "asignacion": "activo"
+    },
+    "monitor-dos": {
+      "asignacion": "fijo",
+      "perfil": "Código"
+    }
+  }
+}

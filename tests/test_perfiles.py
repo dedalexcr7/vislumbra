@@ -196,7 +196,10 @@ def _perfil_json(**cambios):
 @pytest.mark.parametrize("texto", [
     "esto no es json",
     "[]",
-    '{"version": 2}',
+    '{"version": 0}',
+    '{"version": "1"}',
+    '{"version": true}',
+    '{}',
     json.dumps({"version": 1, "perfiles": "no"}),
     json.dumps(_perfil_json(canales={"r": {}})),
     json.dumps(_perfil_json(nombre=5)),
@@ -512,3 +515,100 @@ def test_un_tamano_de_interfaz_no_valido_se_ignora_con_aviso_sin_perder_el_resto
     ruta.write_text(json.dumps(datos), encoding="utf-8")
     leida, avisos = perfiles.cargar(ruta)
     assert leida.tamano_interfaz == 100 and leida.apagado_multiple is True and any("tamaño de la interfaz" in a for a in avisos)
+
+
+# --- Versiones y migraciones (etapa 1, idea 4) ------------------------------------------------------------------
+# Los archivos de ``tests/datos`` son «lo que escribía una versión anterior»: se obtuvieron quitando de la salida actual lo que
+# esa versión aún no guardaba (atajos, nombres de monitores, tamaño de la interfaz…). Si cambia el formato, se añaden aquí.
+DATOS = __import__("pathlib").Path(__file__).parent / "datos"
+
+
+@pytest.mark.parametrize("nombre", sorted(p.name for p in DATOS.glob("config_v*.json")))
+def test_los_archivos_de_versiones_anteriores_se_siguen_leyendo(tmp_path, nombre):
+    ruta = tmp_path / "config.json"
+    ruta.write_bytes((DATOS / nombre).read_bytes())
+    conf, avisos = perfiles.cargar(ruta)
+    assert avisos == []
+    assert conf.nombres() == [NORMAL, "Oscuro", "Código"] and conf.perfil_activo == "Oscuro"
+    assert conf.monitores == {"monitor-uno": None, "monitor-dos": "Código"}
+    assert conf.obtener("Código").vinculado is False and conf.obtener("Código").ajuste.temperatura == 6000
+    assert ruta.read_bytes() == (DATOS / nombre).read_bytes()  # leer no reescribe
+
+
+def test_lo_que_no_trae_un_archivo_antiguo_toma_su_valor_por_defecto(tmp_path):
+    ruta = tmp_path / "config.json"
+    ruta.write_bytes((DATOS / "config_v1_basica.json").read_bytes())
+    conf, _ = perfiles.cargar(ruta)
+    assert conf.programas == [] and conf.tamano_interfaz == 100 and conf.actualizaciones_al_abrir is False
+    assert conf.monitores_visibles == {}
+
+
+def test_la_completa_trae_todo(tmp_path):
+    ruta = tmp_path / "config.json"
+    ruta.write_bytes((DATOS / "config_v1_completa.json").read_bytes())
+    conf, avisos = perfiles.cargar(ruta)
+    assert avisos == [] and conf.tamano_interfaz == 125 and conf.actualizaciones_al_abrir and conf.apagado_multiple
+    assert [a.exe for a in conf.programas] == ["juego.exe"] and conf.monitores_visibles["monitor-uno"]["numero"] == 1
+
+
+def test_una_version_futura_no_se_destruye_ni_se_toma_por_dañada(tmp_path):
+    texto = json.dumps({"version": 7, "cosa_nueva": {"x": 1}})
+    ruta, conf, avisos = _cargar_texto(tmp_path, texto)
+    assert conf.nombres() == [NORMAL]
+    assert len(avisos) == 1 and "más nueva" in avisos[0] and "formato 7" in avisos[0] and "dañad" not in avisos[0]
+    nombres = [p.name for p in tmp_path.iterdir()]
+    assert len(nombres) == 1 and nombres[0].startswith("config.versión-7-")
+    assert (tmp_path / nombres[0]).read_text(encoding="utf-8") == texto  # intacto, para poder volver a esa versión
+
+
+def test_una_version_futura_no_se_sustituye_por_una_copia_vieja(tmp_path):
+    perfiles.guardar_en(_conf_con("Viejo"), tmp_path / "config.json")
+    perfiles.guardar_en(_conf_con("Viejo2"), tmp_path / "config.json")  # deja una copia válida
+    (tmp_path / "config.json").write_text(json.dumps({"version": 9}), encoding="utf-8")
+    conf, avisos = perfiles.cargar(tmp_path / "config.json")
+    assert conf.nombres() == [NORMAL] and "recuper" not in avisos[0]
+
+
+def _conf_con(nombre):
+    c = Configuracion()
+    c.guardar(Perfil(nombre, Ajuste.uniforme(0.0, 7.5, 1.7)))
+    return c
+
+
+def test_las_migraciones_se_encadenan_en_orden_sin_tocar_el_original(monkeypatch):
+    llamadas = []
+
+    def v1_a_v2(d):
+        llamadas.append(1)
+        d = dict(d)
+        d["perfil_activo"] = d.pop("activo_antiguo")
+        return d
+
+    def v2_a_v3(d):
+        llamadas.append(2)
+        return d
+
+    monkeypatch.setattr(perfiles, "VERSION", 3)
+    monkeypatch.setattr(perfiles, "MIGRACIONES", {1: v1_a_v2, 2: v2_a_v3})
+    original = {"version": 1, "perfiles": [], "activo_antiguo": "Normal"}
+    nuevo = perfiles.migrar(original)
+    assert llamadas == [1, 2] and nuevo["version"] == 3 and nuevo["perfil_activo"] == "Normal"
+    assert original == {"version": 1, "perfiles": [], "activo_antiguo": "Normal"}  # el original no se modifica
+    assert Configuracion.de_json(original).perfil_activo == NORMAL
+
+
+def test_si_falta_un_paso_de_migracion_el_archivo_se_aparta_como_dañado(tmp_path, monkeypatch):
+    monkeypatch.setattr(perfiles, "VERSION", 2)
+    monkeypatch.setattr(perfiles, "MIGRACIONES", {})
+    ruta, conf, avisos = _cargar_texto(tmp_path, json.dumps({"version": 1, "perfiles": []}))
+    assert conf.nombres() == [NORMAL] and "no se sabe leer la versión 1" in avisos[0] and "dañado" in avisos[0]
+
+
+def test_una_migracion_que_falla_no_rompe_el_arranque(tmp_path, monkeypatch):
+    def rota(d):
+        raise KeyError("falta algo")
+
+    monkeypatch.setattr(perfiles, "VERSION", 2)
+    monkeypatch.setattr(perfiles, "MIGRACIONES", {1: rota})
+    ruta, conf, avisos = _cargar_texto(tmp_path, json.dumps({"version": 1, "perfiles": []}))
+    assert conf.nombres() == [NORMAL] and "falló la migración" in avisos[0] and "dañado" in avisos[0]
