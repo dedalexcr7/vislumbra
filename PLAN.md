@@ -140,7 +140,8 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
   - **Reglas:** una etapa por sesión de creación y luego una de test; las pesadas (botón único, asistentes, temas, inglés) van solas, y el botón único con plan propio y OK; rama por etapa; cada versión se publica solo tras el test del autor; las ideas con ⚠ piden OK una por una. La etapa 4 de la fase 10 (petición B) pasa a ser la etapa 7 de esta fase, y las etapas 5, 7 y 0b de la fase 10 pasan a las etapas 13, 15 y 14.
   - **Fuera del calendario («laboratorio»):** editor de curva (41), brillo por hardware (45, 46), saturación (47) y daltonismo (48); riesgo alto, solo con prototipo y OK.
   - **Supuestos al aprobar** (el autor no respondió a estas dos preguntas; se anotan por defecto y puede cambiarlos): la idea 16 (escala entre monitores) queda al final de la etapa 6 y se aparca si la 18 no sale limpia; la CI (idea 7) va dentro de la etapa 3, no antes.
-  - **Siguiente:** etapa 0 (test de la 1.4.0 por el autor) y después la etapa 1.
+  - **Avance (2026-12-05, sesión de creación):** etapa 0 dada por buena por el autor (la 1.4.0 le funciona). **Etapa 1 hecha en la rama `etapa-1-datos-seguros`, sin fusionar ni publicar y a falta de test**: copias de `config.json` y recuperación (`vislumbra/respaldo.py`), migraciones de versión de la configuración, marcador de sesión viva (`vislumbra/sesionviva.py`), «Partir de la rampa neutra» en el menú de la bandeja y comprobación de la instalación (`instalacion.faltantes`). Detalle y lista de comprobación en `REGISTRO.md`.
+  - **Siguiente:** test de la etapa 1 por el autor y, después, la etapa 2 (terminal, diagnóstico y soporte).
 
 ## Ideas (sin planificar)
 Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
