@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import color
+from . import color, respaldo
 from .atajos import Atajos
 from .color import Ajuste, AjusteCanal
 from .programas import ALCANCE_ACTIVO, Asociacion, ErrorPrograma, normalizar_alcance, normalizar_exe
@@ -369,6 +369,7 @@ def guardar_en(conf: Configuracion, ruta: Path | None = None) -> Path:
     """Escribe la configuración de forma atómica: a un temporal y después ``os.replace``."""
     ruta = Path(ruta) if ruta is not None else ruta_config()
     ruta.parent.mkdir(parents=True, exist_ok=True)
+    respaldo.copiar_antes_de_guardar(ruta)  # nunca falla: una copia que no se pueda hacer no impide guardar
     texto = json.dumps(conf.a_json(), ensure_ascii=False, indent=2)
     fd, temporal = tempfile.mkstemp(prefix=ruta.name + ".", suffix=".tmp", dir=ruta.parent)
     try:
@@ -396,12 +397,24 @@ def _apartar(ruta: Path) -> Path:
     return destino
 
 
+def _recuperar_de_copias(ruta: Path) -> tuple[Configuracion, str] | None:
+    """La copia válida más reciente de ``ruta``: ``(configuración, nombre de la copia)``, o ``None`` si ninguna sirve."""
+    for copia in respaldo.listar(ruta):
+        try:
+            conf = Configuracion.de_json(json.loads(copia.read_text(encoding="utf-8")))
+        except (ValueError, OSError, color.ErrorColor):
+            continue
+        return conf, copia.name
+    return None
+
+
 def cargar(ruta: Path | None = None) -> tuple[Configuracion, list[str]]:
     """Lee la configuración. Devuelve ``(configuración, avisos)``.
 
     Si no existe, arranca con Normal sin avisos. Si está dañada o tiene valores no
-    válidos o peligrosos, se aparta como ``config.dañado-<fecha>.json``, se arranca con
-    Normal y se avisa. Nunca lanza por un archivo malo.
+    válidos o peligrosos, se aparta como ``config.dañado-<fecha>.json`` y se recupera la
+    copia válida más reciente de la carpeta ``copias``; si no hay ninguna, se arranca con
+    Normal. En ambos casos se avisa. Nunca lanza por un archivo malo.
     """
     ruta = Path(ruta) if ruta is not None else ruta_config()
     if not ruta.exists():
@@ -417,4 +430,12 @@ def cargar(ruta: Path | None = None) -> tuple[Configuracion, list[str]]:
         donde = f"Se guardó una copia como «{destino.name}»."
     except OSError:
         donde = "No se pudo apartar el archivo dañado."
-    return Configuracion(), [f"La configuración no era válida ({motivo}). Se arranca con «{NORMAL}». {donde}"]
+    recuperada = _recuperar_de_copias(ruta)
+    if recuperada is None:
+        return Configuracion(), [f"La configuración no era válida ({motivo}). Se arranca con «{NORMAL}». {donde}"]
+    conf, nombre = recuperada
+    try:
+        guardar_en(conf, ruta)  # deja de nuevo un config.json válido (y no pierde la copia: la de ``copias`` sigue ahí)
+    except OSError:
+        pass
+    return conf, [f"La configuración no era válida ({motivo}). Se recuperó la copia «{nombre}». {donde}", *conf.avisos_lectura]

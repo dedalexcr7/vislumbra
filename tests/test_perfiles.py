@@ -171,7 +171,8 @@ def test_escritura_atomica_no_deja_temporales_ni_pisa_el_archivo_si_falla(tmp_pa
     with pytest.raises(OSError):
         perfiles.guardar_en(conf, ruta)
     assert ruta.read_bytes() == antes
-    assert [p.name for p in tmp_path.iterdir()] == ["config.json"]
+    assert [p.name for p in tmp_path.iterdir() if p.name != "copias"] == ["config.json"]
+    assert not list((tmp_path / "copias").glob("*"))  # ni la copia a medias
 
 
 def test_sin_archivo_arranca_con_normal_sin_avisos(tmp_path):
