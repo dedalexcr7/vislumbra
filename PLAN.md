@@ -135,6 +135,13 @@ Cada fase termina con una entrada en `REGISTRO.md` y, si procede, un commit.
   - **Aparcado:** rehacer la interfaz con otra tecnología (solo un prototipo comparativo opcional, con criterio de paso de rendimiento).
   - **Avance (29-nov, sesión de creación):** hechas la etapa 0 (herramienta de medida), la 1 (pulido visual), la 2 (icono único), la 3 (tamaño de la interfaz, con límite de pantalla y esquina agarrable) y la 4 (edición opcional y arranque en «Normal»), **sin publicar y a falta de que el autor las mire**. Siguen la 5 (temas; necesita la imagen de referencia de la paleta), la 7 (GitHub) y, al final, la 0b (optimización). Detalle en `REGISTRO.md`.
 
+- **Fase 11 – Mejoras por etapas, versiones 1.5.0 a 2.0.0** (plan **aprobado por el autor el 2026-12-04**: `docs/plan-etapas-ideas.md`; las 82 ideas y su esfuerzo y riesgo, en `docs/ideas-mejoras.md`):
+  - Etapa 0 (puerta previa): el autor prueba la 1.4.0 publicada. Después, seis bloques: **1.5.0** (etapas 1 a 5: datos y arranque seguros, terminal y diagnóstico, GitHub y CI, atajos y ayuda, Ajustes y mantenimiento), **1.6.0** (6 a 8: tamaño y posición del panel, botón único contextual, gestión de perfiles), **1.7.0** (9 y 10: patrón de oscuros y primer arranque, automatismos), **1.8.0** (11 y 12: edición avanzada y avisos), **1.9.0** (13 a 15: temas, pulido final y consumo, README) y **2.0.0** (16 y 17: inglés y distribución).
+  - **Reglas:** una etapa por sesión de creación y luego una de test; las pesadas (botón único, asistentes, temas, inglés) van solas, y el botón único con plan propio y OK; rama por etapa; cada versión se publica solo tras el test del autor; las ideas con ⚠ piden OK una por una. La etapa 4 de la fase 10 (petición B) pasa a ser la etapa 7 de esta fase, y las etapas 5, 7 y 0b de la fase 10 pasan a las etapas 13, 15 y 14.
+  - **Fuera del calendario («laboratorio»):** editor de curva (41), brillo por hardware (45, 46), saturación (47) y daltonismo (48); riesgo alto, solo con prototipo y OK.
+  - **Supuestos al aprobar** (el autor no respondió a estas dos preguntas; se anotan por defecto y puede cambiarlos): la idea 16 (escala entre monitores) queda al final de la etapa 6 y se aparca si la 18 no sale limpia; la CI (idea 7) va dentro de la etapa 3, no antes.
+  - **Siguiente:** etapa 0 (test de la 1.4.0 por el autor) y después la etapa 1.
+
 ## Ideas (sin planificar)
 Propuestas del autor, aún sin diseño ni fase. Las decisiones ya tomadas por él figuran como tales. Antes de implementarlas se planifican (`docs/plan-fase-N.md`) y se pide OK.
 

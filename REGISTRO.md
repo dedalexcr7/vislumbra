@@ -2,6 +2,13 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-12-04 · planificación (plan por etapas de las 82 ideas)
+- **Pedido del autor:** ordenar todas las ideas en un plan de creación por etapas, según su riesgo y su peso, para dejar la app lo más completa posible con el menor riesgo.
+- **Hecho:** `docs/plan-etapas-ideas.md` (etapa 0 y 17 etapas en seis bloques, versiones 1.5.0 a 2.0.0, más un «laboratorio» de 5 ideas de riesgo alto fuera del calendario). **Aprobado por el autor** y anotado como fase 11 en `PLAN.md`. No se tocó código.
+- **Verificado:** por script, que las 82 ideas están asignadas, sin repetidas ni faltantes. **No verificado:** las estimaciones de esfuerzo y riesgo (son las de `docs/ideas-mejoras.md`) ni las dependencias entre ideas, deducidas de la lista y de los nombres de los módulos.
+- **Supuestos por defecto** (el autor no contestó): la idea 16 al final de la etapa 6, y la CI (idea 7) dentro de la etapa 3.
+- **Sigue pendiente:** el test de la 1.4.0 por el autor (etapa 0) y, después, la etapa 1: copias y migraciones de `config.json`, sesión que murió sin restaurar, aviso de rampa ajena y comprobación de la instalación (ideas 3, 4, 2, 1 y 15). Los cambios de esta sesión **no están commiteados**.
+
 ## 2026-12-04 · ideas (sin código)
 - **Pedido del autor:** sesión exclusiva para ideas, con al menos 70 mejoras y su esfuerzo, para dejar la app lo más completa posible y con los menores errores posibles.
 - **Hecho:** lista de 82 ideas con esfuerzo, riesgo, las que necesitan OK y un orden sugerido, en `docs/ideas-mejoras.md`. **No es un plan aprobado:** el autor elige cuáles pasan a `PLAN.md`. No se tocó código.
