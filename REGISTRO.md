@@ -2,6 +2,12 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-12-04 · ideas (sin código)
+- **Pedido del autor:** sesión exclusiva para ideas, con al menos 70 mejoras y su esfuerzo, para dejar la app lo más completa posible y con los menores errores posibles.
+- **Hecho:** lista de 82 ideas con esfuerzo, riesgo, las que necesitan OK y un orden sugerido, en `docs/ideas-mejoras.md`. **No es un plan aprobado:** el autor elige cuáles pasan a `PLAN.md`. No se tocó código.
+- **Antes de la lista**, con la 1.2.0 cerrada, se leyeron las rampas de los 3 monitores: **exactamente neutras** (no hizo falta `--reset`). Sin verificar: ICC, luz nocturna y ajustes del propio monitor.
+- **Sigue pendiente:** probar la 1.4.0 publicada (nadie la ha abierto aún) y lo que dice la entrada del 2026-12-01.
+
 ## 2026-12-01 · publicación (1.4.0: fase 10, etapas 0 a 4)
 - **Pedido del autor:** subir todo a GitHub y publicar la versión nueva; **los tests los hará él con la versión publicada** (no con una compilación local). Se dejó aparte la monetización y la licencia («más adelante»); no se tocó nada de eso.
 - **Hecho:** 19 commits subidos a `main` (revisados antes: sin correos, rutas personales ni claves; en los textos pendientes se quitó el usuario de GitHub del colaborador) y release **v1.4.0** (`c9181d6`) con `Vislumbra-1.4.0-windows-x64.zip` (31,1 MB; SHA-256 `071484ee…a7357`, completo en las notas). Lleva la edición opcional (Nuevo perfil, Editar, arranque en «Normal»), el tamaño de la interfaz con agarre de esquina, el pulido visual, el icono único y el arreglo de I-15. README al día.
