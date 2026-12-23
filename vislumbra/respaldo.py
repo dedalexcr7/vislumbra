@@ -40,8 +40,8 @@ def listar(ruta: Path) -> list[Path]:
 
 def _es_json_de_objeto(datos: bytes) -> bool:
     try:
-        return isinstance(json.loads(datos.decode("utf-8")), dict)
-    except (ValueError, UnicodeDecodeError):
+        return isinstance(json.loads(datos.decode("utf-8-sig")), dict)
+    except (ValueError, RecursionError):
         return False
 
 

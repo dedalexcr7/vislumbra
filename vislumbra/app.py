@@ -103,6 +103,7 @@ class App:
         carpeta = Path(ruta_config).parent if ruta_config is not None else perfiles.carpeta_config()
         self._viva = sesionviva.SesionViva(carpeta / sesionviva.NOMBRE_ARCHIVO)
         self._fijados: set[str] = set()  # huellas de monitores pendientes cuya original se corrigió: restaurarlos los resuelve
+        self._no_guardar = False  # ``config.json`` existe pero no se pudo leer: no se sobrescribe en toda la sesión
         self._ajenos_pendientes: list[display.Monitor] = []  # monitores que traían una rampa ajena y aún se conserva como «la original»
         self._originales_ajenos: dict[str, list[int]] = {}  # clave del monitor -> rampa no neutra que traía al abrir
         self._propias: set[str] = set()  # monitores que apagó Vislumbra: al volver, su rampa se pone neutra (no se toma como «la original»)
@@ -172,6 +173,7 @@ class App:
 
     def _montar(self) -> None:
         conf, avisos = perfiles.cargar(self.ruta_config)
+        self._no_guardar = conf.no_guardar
         self.avisos_arranque = list(avisos)
         self._reconectar_pendientes()
         monitores = self._listar()
@@ -358,6 +360,10 @@ class App:
         self._vigilados = self.estado.exes_vigilados()  # por si cambiaron los programas asociados
         self._vigilados_ventana = self.estado.exes_con_ventana()
         self._registrar_atajos()  # por si cambiaron los atajos o los perfiles que tienen atajo
+        if self._no_guardar:
+            if self.panel is not None:
+                self.panel.mensaje("La configuración no se guarda: al abrir no se pudo leer. Cierra Vislumbra y vuelve a abrirla.", AVISO, 15)
+            return
         try:
             perfiles.guardar_en(self.estado.conf_persistible(), self.ruta_config)
         except OSError as e:

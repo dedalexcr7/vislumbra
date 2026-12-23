@@ -101,6 +101,10 @@ class Perfil:
 PERFIL_NORMAL = Perfil(NORMAL)
 
 
+MAX_BYTES = 1_000_000  # un config.json real ocupa unos pocos KB
+INTENTOS_LECTURA, PAUSA_LECTURA = 3, 0.1
+
+
 def _clave(nombre: str) -> str:
     return nombre.strip().casefold()
 
@@ -181,6 +185,7 @@ class Configuracion:
     tamano_interfaz: int = 100  # Ajustes → General: % que multiplica la escala de Windows (entre ``TAMANO_MIN`` y ``TAMANO_MAX``)
     monitores_visibles: dict[str, dict] = field(default_factory=dict)  # clave -> {"numero": n, "nombre": ""}: cómo se llama cada monitor y su lugar
     avisos_lectura: list[str] = field(default_factory=list, repr=False, compare=False)  # lo que se descartó al leer
+    no_guardar: bool = field(default=False, repr=False, compare=False)  # el archivo no se pudo leer: no hay que sobrescribirlo
 
     # -- consulta
     def todos(self) -> list[Perfil]:
@@ -436,11 +441,27 @@ def _apartar(ruta: Path, etiqueta: str = "dañado") -> Path:
     return destino
 
 
+def _leer_texto(ruta: Path) -> str:
+    """El contenido del archivo, admitiendo BOM. Lanza ``OSError`` si no se puede leer y ``ValueError`` si no vale."""
+    with ruta.open("rb") as f:
+        datos = f.read(MAX_BYTES + 1)
+    if len(datos) > MAX_BYTES:
+        raise ErrorPerfil("el archivo es demasiado grande.")
+    return datos.decode("utf-8-sig")
+
+
+def _interpretar(texto: str) -> Configuracion:
+    try:
+        return Configuracion.de_json(json.loads(texto))
+    except (RecursionError, OverflowError) as e:  # anidamiento o números desmesurados
+        raise ErrorPerfil("tiene un contenido que no se puede interpretar.") from e
+
+
 def _recuperar_de_copias(ruta: Path) -> tuple[Configuracion, str] | None:
     """La copia válida más reciente de ``ruta``: ``(configuración, nombre de la copia)``, o ``None`` si ninguna sirve."""
     for copia in respaldo.listar(ruta):
         try:
-            conf = Configuracion.de_json(json.loads(copia.read_text(encoding="utf-8")))
+            conf = _interpretar(_leer_texto(copia))
         except (ValueError, OSError, color.ErrorColor):
             continue
         return conf, copia.name
@@ -454,14 +475,33 @@ def cargar(ruta: Path | None = None) -> tuple[Configuracion, list[str]]:
     válidos o peligrosos, se aparta como ``config.dañado-<fecha>.json`` y se recupera la
     copia válida más reciente de la carpeta ``copias``; si no hay ninguna, se arranca con
     Normal. En ambos casos se avisa. Nunca lanza por un archivo malo.
+
+    Que no se pueda **leer** (un antivirus o un sincronizador lo tienen abierto) no es que esté dañado: se reintenta y, si sigue
+    igual, no se toca y la configuración devuelta lleva ``no_guardar``.
     """
     ruta = Path(ruta) if ruta is not None else ruta_config()
     if not ruta.exists():
         return Configuracion(), []
+    for intento in range(INTENTOS_LECTURA):
+        if intento:
+            time.sleep(PAUSA_LECTURA)
+        try:
+            conf = _interpretar(_leer_texto(ruta))
+            return conf, list(conf.avisos_lectura)
+        except OSError as e:
+            fallo = e
+            continue
+        except (ValueError, color.ErrorColor) as e:
+            fallo = e
+            break
+    if isinstance(fallo, OSError):
+        recuperada = _recuperar_de_copias(ruta)
+        conf, nombre = recuperada if recuperada is not None else (Configuracion(), None)
+        conf.no_guardar = True
+        con_que = f"la copia «{nombre}»" if nombre else f"«{NORMAL}»"
+        return conf, [f"No se pudo leer la configuración ({fallo}). Se arranca con {con_que} y en esta sesión no se guardará nada."]
     try:
-        datos = json.loads(ruta.read_text(encoding="utf-8"))
-        conf = Configuracion.de_json(datos)
-        return conf, list(conf.avisos_lectura)
+        raise fallo
     except ErrorVersionNueva as e:  # no está dañado: lo escribió una Vislumbra más nueva; se aparta intacto para no perderlo
         try:
             destino = _apartar(ruta, f"versión-{e.version}")
@@ -472,19 +512,24 @@ def cargar(ruta: Path | None = None) -> tuple[Configuracion, list[str]]:
             f"La configuración es de una versión de Vislumbra más nueva (formato {e.version}). Se arranca con «{NORMAL}». {donde} "
             "Actualiza Vislumbra para volver a usarla."
         ]
-    except (ValueError, OSError, color.ErrorColor) as e:  # JSON roto, formato, rangos o rampa peligrosa
+    except (ValueError, color.ErrorColor) as e:  # JSON roto, formato, rangos o rampa peligrosa
         motivo = str(e)
     try:
         destino = _apartar(ruta)
         donde = f"Se guardó una copia como «{destino.name}»."
+        apartado = True
     except OSError:
-        donde = "No se pudo apartar el archivo dañado."
+        donde = "No se pudo apartar el archivo dañado; en esta sesión no se guardará nada."
+        apartado = False
     recuperada = _recuperar_de_copias(ruta)
     if recuperada is None:
-        return Configuracion(), [f"La configuración no era válida ({motivo}). Se arranca con «{NORMAL}». {donde}"]
+        conf = Configuracion(no_guardar=not apartado)
+        return conf, [f"La configuración no era válida ({motivo}). Se arranca con «{NORMAL}». {donde}"]
     conf, nombre = recuperada
-    try:
-        guardar_en(conf, ruta)  # deja de nuevo un config.json válido (y no pierde la copia: la de ``copias`` sigue ahí)
-    except OSError:
-        pass
+    conf.no_guardar = not apartado
+    if apartado:
+        try:
+            guardar_en(conf, ruta)  # deja de nuevo un config.json válido (y no pierde la copia: la de ``copias`` sigue ahí)
+        except OSError:
+            pass
     return conf, [f"La configuración no era válida ({motivo}). Se recuperó la copia «{nombre}». {donde}", *conf.avisos_lectura]

@@ -2235,3 +2235,23 @@ def test_la_anotacion_de_un_monitor_ausente_sobrevive_al_cierre(entorno):
     assert a.iniciar() is True
     a._parar_todo()
     assert set(_marcador(entorno).leer()) == {huella_de("clave-9")}
+
+
+def test_si_config_no_se_pudo_leer_no_se_sobrescribe(entorno, monkeypatch):
+    antes = entorno.ruta_config.read_bytes()
+    abrir, leer = Path.open, Path.read_text
+
+    def falla(self, real, args, kw):
+        if self.name == "config.json":
+            raise PermissionError("en uso")
+        return real(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: falla(self, abrir, a, k))
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: falla(self, leer, a, k))
+    entorno.activo_inicial = None
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    monkeypatch.undo()
+    a.persistir()
+    assert entorno.ruta_config.read_bytes() == antes
+    assert "no se guard" in a.panel.lbl_aviso.cget("text")

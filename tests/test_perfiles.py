@@ -612,3 +612,48 @@ def test_una_migracion_que_falla_no_rompe_el_arranque(tmp_path, monkeypatch):
     monkeypatch.setattr(perfiles, "MIGRACIONES", {1: rota})
     ruta, conf, avisos = _cargar_texto(tmp_path, json.dumps({"version": 1, "perfiles": []}))
     assert conf.nombres() == [NORMAL] and "falló la migración" in avisos[0] and "dañado" in avisos[0]
+
+
+def _bloquear(monkeypatch, nombre):
+    from pathlib import Path
+
+    abrir, leer = Path.open, Path.read_text
+
+    def falla(self, real, args, kw):
+        if self.name == nombre:
+            raise PermissionError("en uso")
+        return real(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: falla(self, abrir, a, k))
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: falla(self, leer, a, k))
+
+
+def test_un_config_que_no_se_puede_leer_no_se_da_por_danado(tmp_path, monkeypatch):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(perfiles.Configuracion(), ruta)
+    antes = ruta.read_bytes()
+    _bloquear(monkeypatch, "config.json")
+    conf, avisos = perfiles.cargar(ruta)
+    monkeypatch.undo()
+    assert conf.no_guardar and avisos
+    assert ruta.read_bytes() == antes and not list(tmp_path.glob("config.dañado*"))
+
+
+@pytest.mark.parametrize("texto", [
+    '{"version": 1, "perfiles": [{"nombre": "X", "canales": {"r": {"brillo": ' + "9" * 400 + ', "contraste": 0, "gamma": 1}}}]}',
+    "[" * 200000,
+    json.dumps(perfiles.Configuracion().a_json()) + " " * 1_100_000,  # válido pero desmesurado
+])
+def test_un_contenido_raro_no_impide_abrir(tmp_path, texto):
+    ruta = tmp_path / "config.json"
+    ruta.write_text(texto, encoding="utf-8")
+    conf, avisos = perfiles.cargar(ruta)
+    assert conf.perfiles == [] and avisos and list(tmp_path.glob("config.dañado*"))
+
+
+def test_un_config_con_bom_se_lee(tmp_path):
+    ruta = tmp_path / "config.json"
+    perfiles.guardar_en(perfiles.Configuracion(), ruta)
+    ruta.write_bytes(b"\xef\xbb\xbf" + ruta.read_bytes())
+    conf, avisos = perfiles.cargar(ruta)
+    assert avisos == [] and ruta.exists() and not list(tmp_path.glob("config.dañado*"))
