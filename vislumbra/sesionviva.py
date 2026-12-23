@@ -6,6 +6,9 @@ monitor ya traía una rampa que no era la neutra, cuál era. Al cerrar bien (cua
 abrir existe, la sesión anterior murió sin restaurar (cuelgue, corte de luz, cierre a la fuerza): sin esto, la rampa que quedó
 puesta se tomaría como «la original» y se «restauraría» al salir.
 
+Lo que no se pudo resolver al abrir (monitor ausente o apagado, o que no dejó leer o escribir su rampa) queda **pendiente**: se
+conserva en el marcador hasta que se le devuelva su rampa o se vea que ya no tiene la que puso Vislumbra.
+
 Como la app solo se abre si consigue la instancia única, un marcador al arrancar nunca es de una app que siga viva.
 
 Privacidad: no guarda identificadores de monitor, solo su huella (SHA-256 recortado). Vive junto a ``config.json``, fuera del
@@ -49,6 +52,7 @@ class SesionViva:
     def __init__(self, ruta: Path):
         self.ruta = Path(ruta)
         self._ultimo: str | None = None  # lo último escrito, para no reescribir lo mismo en cada vigilancia
+        self.pendientes: dict[str, Anotacion] = {}  # huella -> anotación sin resolver: sobrevive a ``registrar`` y al cierre
 
     # -- lectura -----------------------------------------------------------------------------------------------------------
     def leer(self) -> dict[str, Anotacion]:
@@ -63,7 +67,7 @@ class SesionViva:
                 if _rampa_valida(d.get("aplicada")) and (original is None or _rampa_valida(original)):
                     resultado[str(h)] = Anotacion(list(d["aplicada"]), None if original is None else list(original))
             return resultado
-        except (OSError, ValueError, AttributeError, TypeError):
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
             return {}
 
     def existe(self) -> bool:
@@ -77,10 +81,11 @@ class SesionViva:
         """
         neutra = color.rampa_identidad()
         originales = originales or {}
-        monitores = {
+        monitores = {h: {"aplicada": n.aplicada, "original": n.original} for h, n in self.pendientes.items()}
+        monitores.update({  # lo que se aplica ahora manda sobre lo pendiente del mismo monitor
             huella(clave): {"aplicada": list(r), "original": list(originales[clave]) if clave in originales else None}
             for clave, r in aplicadas.items() if r is not None and r != neutra
-        }
+        })
         if not monitores:
             self.borrar()
             return
@@ -100,7 +105,16 @@ class SesionViva:
             raise
         self._ultimo = texto
 
+    def conservar(self, pendientes: dict[str, Anotacion]) -> None:
+        """Deja en el marcador solo estas anotaciones (sin ninguna, lo borra). Un fallo de disco no estorba."""
+        self.pendientes = dict(pendientes)
+        try:
+            self.registrar({})
+        except OSError:
+            pass
+
     def borrar(self) -> None:
+        """Borra el archivo (``pendientes`` no se olvida: para eso está ``conservar``)."""
         self._ultimo = None
         try:
             self.ruta.unlink(missing_ok=True)

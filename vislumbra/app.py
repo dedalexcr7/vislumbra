@@ -102,6 +102,7 @@ class App:
         # Marcador de sesión viva (etapa 1): vive junto a la configuración, igual que el estado de las pantallas apagadas.
         carpeta = Path(ruta_config).parent if ruta_config is not None else perfiles.carpeta_config()
         self._viva = sesionviva.SesionViva(carpeta / sesionviva.NOMBRE_ARCHIVO)
+        self._fijados: set[str] = set()  # huellas de monitores pendientes cuya original se corrigió: restaurarlos los resuelve
         self._ajenos_pendientes: list[display.Monitor] = []  # monitores que traían una rampa ajena y aún se conserva como «la original»
         self._originales_ajenos: dict[str, list[int]] = {}  # clave del monitor -> rampa no neutra que traía al abrir
         self._propias: set[str] = set()  # monitores que apagó Vislumbra: al volver, su rampa se pone neutra (no se toma como «la original»)
@@ -183,6 +184,7 @@ class App:
         self._eventos["parar"] = sistema.Evento()  # local: despierta al hilo de eventos al cerrar
         self.sesion = self._crear_sesion(monitores)
         self.sesion.iniciar()
+        self._resolver_pendientes()
         self._anotar_originales()
         self.estado = Estado(conf, monitores)
         self._sincronizar_apagadas()
@@ -255,13 +257,27 @@ class App:
     # -- sesión que murió sin restaurar (etapa 1, idea 2) ---------------------------------------------------------------------------
     def _recuperar_sesion_muerta(self, monitores: list[display.Monitor]) -> None:
         """Si hay un marcador, la sesión anterior terminó sin restaurar. A cada monitor cuya rampa sigue siendo **exactamente la que
-        Vislumbra puso** se le devuelve la que traía antes (la neutra, salvo que fuese otra). Lo que no coincide no es nuestro y no se toca."""
+        Vislumbra puso** se le devuelve la que traía antes (la neutra, salvo que fuese otra). Lo que no coincide no es nuestro y no se toca.
+        Lo que no se pueda resolver (monitor ausente, o que no deja leer o escribir) sigue anotado."""
         if not self._viva.existe():
             return
         anotado = self._viva.leer()
-        devueltos = []
+        devueltos, fallidos = self._devolver_rampas(monitores, anotado)
+        presentes = {sesionviva.huella(m.clave) for m in monitores}
+        self._viva.conservar({h: n for h, n in anotado.items() if h in fallidos or h not in presentes})
+        self._registrar(f"Sesión anterior sin cerrar: {devueltos} monitor(es) con la rampa devuelta, {len(self._viva.pendientes)} pendiente(s).")
+        if devueltos:
+            self.avisos_arranque.append(
+                "La vez anterior Vislumbra no se cerró bien (cuelgue, corte de luz o cierre a la fuerza) y dejó puesta una rampa. "
+                f"Se ha devuelto la rampa original a {devueltos} monitor(es)."
+            )
+
+    def _devolver_rampas(self, monitores: list[display.Monitor], anotado: dict) -> tuple[int, set[str]]:
+        """Devuelve su rampa a los monitores que aún tienen la anotada. Da cuántos se devolvieron y las huellas de los que fallaron."""
+        devueltos, fallidos = 0, set()
         for m in monitores:
-            nota = anotado.get(sesionviva.huella(m.clave))
+            h = sesionviva.huella(m.clave)
+            nota = anotado.get(h)
             if nota is None:
                 continue
             destino = nota.original if nota.original is not None else color.rampa_identidad()
@@ -275,25 +291,38 @@ class App:
                     self._restaurar_rampa(m, nota.original)
             except display.ErrorPantalla as e:
                 self._registrar(f"No se pudo devolver la rampa original a un monitor tras una sesión que no cerró bien: {e}")
+                fallidos.add(h)
                 continue
-            devueltos.append(m)
-        self._viva.borrar()
-        self._registrar(f"Sesión anterior sin cerrar: {len(devueltos)} monitor(es) con la rampa devuelta.")
-        if devueltos:
-            self.avisos_arranque.append(
-                "La vez anterior Vislumbra no se cerró bien (cuelgue, corte de luz o cierre a la fuerza) y dejó puesta una rampa. "
-                f"Se ha devuelto la rampa original a {len(devueltos)} monitor(es)."
-            )
+            devueltos += 1
+        return devueltos, fallidos
+
+    def _resolver_pendientes(self) -> None:
+        """Con la sesión ya iniciada: si de un monitor pendiente se leyó como «original» la rampa que dejó la sesión muerta, se le
+        pone la suya de verdad (y al restaurar volverá a ella). Si lo leído es otra cosa, la anotación ya no vale y se olvida."""
+        self._fijados = set()
+        pendientes = dict(self._viva.pendientes)
+        if not pendientes:
+            return
+        for m in self.sesion.monitores:
+            h = sesionviva.huella(m.clave)
+            nota = pendientes.get(h)
+            if nota is None:
+                continue
+            destino = nota.original if nota.original is not None else color.rampa_identidad()
+            leida = self.sesion.original(m.numero)
+            if display.rampas_coinciden(leida, nota.aplicada) and not display.rampas_coinciden(leida, destino):
+                self.sesion.fijar_original(m.numero, destino)
+                self._fijados.add(h)
+            else:
+                del pendientes[h]
+        self._viva.conservar(pendientes)
 
     def _anotar_originales(self) -> None:
         """Guarda las rampas no neutras que traían los monitores al abrir (otra herramienta o un perfil de color)."""
         propias = {}
         self._ajenos_pendientes = list(self.sesion.originales_modificados())
         for m in self._ajenos_pendientes:
-            try:
-                propias[m.clave] = list(self._leer(m))
-            except display.ErrorPantalla:
-                pass
+            propias[m.clave] = self.sesion.original(m.numero)
         self._originales_ajenos = propias
 
     def _anotar_sesion(self, aplicadas: dict[int, list[int]]) -> None:
@@ -647,6 +676,7 @@ class App:
             if not monitores:
                 raise display.MonitorNoEncontrado("no se encuentra ningún monitor activo.")
             self._neutralizar_los_que_vuelven(monitores, {m.clave for m in self.sesion.monitores})
+            self._devolver_rampas(monitores, self._viva.pendientes)  # un monitor pendiente puede haber vuelto
             nueva = self._crear_sesion(monitores)
             try:
                 nueva.iniciar()
@@ -666,6 +696,7 @@ class App:
             self._programar_reintento()
             return
         self.sesion = nueva
+        self._resolver_pendientes()
         self._anotar_originales()
         self.estado.actualizar_monitores(monitores)
         self._crear_aplicador()
@@ -1175,7 +1206,8 @@ class App:
         if self.sesion is not None:
             def cerrar_sesion():
                 self.sesion.cerrar()
-                self._viva.borrar()  # solo si la pantalla quedó restaurada: si no, el marcador permite repararla al abrir
+                # solo si la pantalla quedó restaurada: si no, el marcador permite repararla al abrir. Lo pendiente de otros monitores se queda.
+                self._viva.conservar({h: n for h, n in self._viva.pendientes.items() if h not in self._fijados})
 
             paso("restaurar la pantalla", cerrar_sesion)
         paso("volver a encender las pantallas apagadas", self._pantallas.encender_todo)  # al cerrar, todo vuelve a la normalidad

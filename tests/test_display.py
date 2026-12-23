@@ -454,3 +454,11 @@ def test_partir_de_neutra_si_un_monitor_falla_conserva_su_original_y_sigue_con_l
             sesion.partir_de_neutra([1, 2])
         assert sesion.originales_modificados() == [FALSOS[0]]  # el 1 sigue con su original; el 2 ya parte de la neutra
         assert pantalla_falsa.rampa(2) == IDENTIDAD
+
+
+def test_fijar_original_hace_que_al_cerrar_quede_esa(pantalla_falsa):
+    with SesionGamma(FALSOS) as sesion:
+        ajena = color.construir_rampa_segura(color.Ajuste.uniforme(0.0, 0.0, 1.3))
+        sesion.fijar_original(1, ajena)
+        assert sesion.original(1) == ajena
+    assert pantalla_falsa.rampa(1) == ajena

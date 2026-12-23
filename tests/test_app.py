@@ -60,6 +60,12 @@ class SesionFalsa:
     def originales_modificados(self):
         return self.modificados
 
+    def original(self, numero):
+        return list(self.originales[numero])
+
+    def fijar_original(self, numero, rampa):
+        self.originales[numero] = list(rampa)
+
     def partir_de_neutra(self, numeros):
         self.neutralizados = list(numeros)
         if self.fallo_neutra:
@@ -207,6 +213,7 @@ class Entorno:
 
     def __init__(self, ventana, tmp_path, n_monitores=3, conf=None):
         self.ms = monitores(n_monitores)
+        self.de_fabrica: dict[int, list[int]] = {}  # rampa que ya tiene puesta un monitor cuando una sesión nueva lo lee
         self.sesiones: list[SesionFalsa] = []
         self.prefijo = rf"Local\VislumbraPrueba{uuid.uuid4().hex}"
         self.ruta_config = tmp_path / "config.json"
@@ -291,6 +298,9 @@ class Entorno:
 
     def crear_sesion(self, ms):
         s = SesionFalsa(ms)
+        for n, r in self.de_fabrica.items():
+            if n in s.pantalla:
+                s.pantalla[n], s.originales[n] = list(r), list(r)
         if self.inicio_falla > 0:
             self.inicio_falla -= 1
 
@@ -2184,3 +2194,44 @@ def test_sin_exe_no_se_comprueba_la_instalacion(entorno):
     a._instalacion = instalacion_mod.Instalacion(None)
     a.iniciar()
     assert not any("incompleta" in t for t in a.avisos_arranque)
+
+
+def _no_deja(*_):
+    raise display.ErrorPantalla("Windows no deja")
+
+
+def test_un_monitor_que_no_se_pudo_devolver_no_toma_el_ajuste_como_original(entorno):
+    entorno.activo_inicial = None
+    _dejar_sesion_muerta(entorno, {2: RAMPA_OSCURO}, {"clave-2": RAMPA_OSCURO})
+    entorno.de_fabrica = {2: RAMPA_OSCURO}
+    a = entorno.nueva()
+    a._restaurar_identidad = _no_deja
+    assert a.iniciar() is True
+    assert entorno.sesion.originales[2] == IDENTIDAD
+    assert set(_marcador(entorno).leer()) == {huella_de("clave-2")}  # la constancia no se pierde
+    a._parar_todo()
+    assert entorno.sesion.pantalla[2] == IDENTIDAD and not _marcador(entorno).existe()
+
+
+def test_un_monitor_ausente_conserva_su_anotacion_hasta_que_vuelve(entorno):
+    entorno.activo_inicial = None
+    _dejar_sesion_muerta(entorno, {}, {"clave-3": RAMPA_OSCURO})
+    todos, entorno.ms = entorno.ms, entorno.ms[:2]
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    assert set(_marcador(entorno).leer()) == {huella_de("clave-3")}
+    entorno.ms = todos
+    a._leer = lambda m: list(RAMPA_OSCURO) if m.numero == 3 else list(IDENTIDAD)
+    a._recrear_sesion()
+    assert entorno.identidades == [["clave-3"]]
+    a._parar_todo()
+    assert not _marcador(entorno).existe()
+
+
+def test_la_anotacion_de_un_monitor_ausente_sobrevive_al_cierre(entorno):
+    entorno.activo_inicial = None
+    _dejar_sesion_muerta(entorno, {}, {"clave-9": RAMPA_OSCURO})
+    a = entorno.nueva()
+    assert a.iniciar() is True
+    a._parar_todo()
+    assert set(_marcador(entorno).leer()) == {huella_de("clave-9")}

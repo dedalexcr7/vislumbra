@@ -294,6 +294,17 @@ class SesionGamma:
         neutra = color.rampa_identidad()
         return [m for m in self.monitores if self._originales.get(m.numero) != neutra]
 
+    def original(self, numero: int) -> Rampa:
+        """La rampa que se le devolverá a ese monitor."""
+        return list(self._originales[numero])
+
+    def fijar_original(self, numero: int, rampa: Rampa) -> None:
+        """La rampa que se leyó de ese monitor no era la suya (la dejó una sesión que murió): la suya es ``rampa``. El monitor cuenta
+        como tocado, así que al restaurar o salir se le pone."""
+        with self._bloqueo:
+            self._originales[numero] = list(rampa)
+            self._tocados.add(numero)
+
     # -- acciones
     def aplicar(self, r: Rampa) -> list[Monitor]:
         """Aplica la misma rampa ``r`` a todos los monitores de la sesión."""
