@@ -2,6 +2,15 @@
 
 Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesión (planificación / creación / test) · qué se hizo · qué falta · qué debe probarse.
 
+## 2026-12-22 · planificación y creación (auditoría y arreglos de la etapa 1)
+- **Pedido del autor:** auditar la app con subagentes (errores, actualizador, uso y accesibilidad, calidad y distribución, competencia), sin tocar la pantalla. El informe completo y el plan por prioridades están en `privado/` (carpeta local que git ignora; **no subirla**).
+- **Hecho (en `etapa-1-datos-seguros`, con OK del autor):** (1) lo que no se puede recuperar tras una sesión sin cerrar (monitor ausente o que no deja leer o escribir) sigue anotado en `sesion.json`, y la rampa que dejó Vislumbra no se toma como original; (2) un `config.json` que no se puede leer ya no se trata como dañado: no se toca y esa sesión no guarda; (3) contenidos desmesurados no impiden abrir y se admite BOM; (4) se cambió un dato de ejemplo de un test, reescribiendo el commit de la rama sin subir. Los puntos 2 y 3 van en un solo commit.
+- **Verificado por ejecución:** 9 pruebas nuevas fallaban antes del arreglo; `pytest -q` en escritorio oculto, **1420 en verde y 6 saltadas**.
+- **No verificado:** pantallas reales, el `.exe`, y un archivo bloqueado de verdad por un antivirus.
+- **Cuidado:** la rama local `respaldo/etapa-1` guarda el estado anterior (con el dato de ejemplo viejo): **no subirla** y borrarla cuando el test dé el visto bueno.
+- **Falta:** el resto de la auditoría, según el informe; la rama sigue sin fusionar.
+- **Siguiente:** sesión de test de la etapa 1 (la lista de la entrada del 2026-12-05) antes de fusionar.
+
 ## 2026-12-05 · creación (etapa 1 de la fase 11: datos y arranque seguros)
 - **Pedido del autor:** hacer la etapa 1 (ideas 3, 4, 2, 1 y 15) con plan aprobado; **las pruebas, siempre en segundo plano** (el autor juega o mira Vislumbra mientras tanto). Etapa 0: el autor dijo que la 1.4.0 «funciona bien por ahora» (no es el test completo de la lista del 2026-12-01).
 - **Hecho (rama `etapa-1-datos-seguros`, sin fusionar ni publicar):**
