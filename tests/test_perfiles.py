@@ -636,6 +636,7 @@ def test_un_config_que_no_se_puede_leer_no_se_da_por_danado(tmp_path, monkeypatc
     conf, avisos = perfiles.cargar(ruta)
     monkeypatch.undo()
     assert conf.no_guardar and avisos
+    assert str(tmp_path) not in avisos[0]  # el aviso puede acabar en una captura: sin rutas
     assert ruta.read_bytes() == antes and not list(tmp_path.glob("config.dañado*"))
 
 

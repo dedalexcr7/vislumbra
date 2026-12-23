@@ -499,7 +499,7 @@ def cargar(ruta: Path | None = None) -> tuple[Configuracion, list[str]]:
         conf, nombre = recuperada if recuperada is not None else (Configuracion(), None)
         conf.no_guardar = True
         con_que = f"la copia «{nombre}»" if nombre else f"«{NORMAL}»"
-        return conf, [f"No se pudo leer la configuración ({fallo}). Se arranca con {con_que} y en esta sesión no se guardará nada."]
+        return conf, [f"No se pudo leer la configuración ({fallo.strerror or 'error de lectura'}). Se arranca con {con_que} y en esta sesión no se guardará nada."]
     try:
         raise fallo
     except ErrorVersionNueva as e:  # no está dañado: lo escribió una Vislumbra más nueva; se aparta intacto para no perderlo

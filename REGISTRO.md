@@ -9,7 +9,12 @@ Una entrada por sesión, la más reciente arriba. Formato: fecha · tipo de sesi
 - **No verificado:** pantallas reales, el `.exe`, y un archivo bloqueado de verdad por un antivirus.
 - **Cuidado:** la rama local `respaldo/etapa-1` guarda el estado anterior (con el dato de ejemplo viejo): **no subirla** y borrarla cuando el test dé el visto bueno.
 - **Falta:** el resto de la auditoría, según el informe; la rama sigue sin fusionar.
-- **Siguiente:** sesión de test de la etapa 1 (la lista de la entrada del 2026-12-05) antes de fusionar.
+- **Siguiente:** sesión de test de la etapa 1 antes de fusionar:
+  1. Perfil activo (sin perfiles fijos) aplicado, matar el proceso y reabrir: debe volver a la rampa original (leerla, no solo mirarla) y avisar.
+  2. Igual, con un monitor desconectado al reabrir; después conectarlo y reabrir (necesita al autor).
+  3. `config.json` bloqueado y 4. dañado: la función de carga ya se probó con un bloqueo real de Windows en una carpeta temporal; falta con la app abierta (el aviso y que no se guarde).
+  5. Uso normal, suspender y volver, salir.
+  - Hacer copia de `%APPDATA%\Vislumbra` antes y devolverla al final; `--reset` tras las pruebas; pedir OK antes de tocar la pantalla.
 
 ## 2026-12-05 · creación (etapa 1 de la fase 11: datos y arranque seguros)
 - **Pedido del autor:** hacer la etapa 1 (ideas 3, 4, 2, 1 y 15) con plan aprobado; **las pruebas, siempre en segundo plano** (el autor juega o mira Vislumbra mientras tanto). Etapa 0: el autor dijo que la 1.4.0 «funciona bien por ahora» (no es el test completo de la lista del 2026-12-01).
